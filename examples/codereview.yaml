@@ -1,0 +1,116 @@
+# codereview.yaml: config for the codereview CLI (locally or in CI/CD).
+# ${VAR} is replaced with the environment variable VAR when the file loads.
+# Model IDs below are placeholders: use any model your account can access.
+
+# Active model: a profile name below, or a "provider:model" spec.
+# Switching provider is a one-line change here, or CODEREVIEW_MODEL=... at runtime.
+model: bedrock
+
+# Tried in order if the active model fails after its retries.
+fallback: [openai]
+
+models:
+  bedrock:
+    provider: bedrock              # AWS Bedrock Converse API (any Bedrock model family)
+    model: <bedrock-model-or-inference-profile-id>   # e.g. us.<model-id> for cross-region profiles
+    region: us-east-1              # credentials come from the AWS chain: env, SSO, IRSA, instance role
+    # aws_profile: review-bot
+
+  openai:
+    provider: openai
+    model: <openai-model>
+    api_key: ${OPENAI_API_KEY}     # optional; OPENAI_API_KEY is read automatically
+
+  anthropic:
+    provider: anthropic
+    model: claude-sonnet-5-5       # ANTHROPIC_API_KEY is read automatically
+
+  gemini:
+    provider: gemini
+    model: <gemini-model>          # GEMINI_API_KEY or GOOGLE_API_KEY
+
+  azure:
+    provider: azure
+    model: <deployment-name>
+    base_url: https://<resource>.openai.azure.com/openai/v1
+    api_key_env: AZURE_OPENAI_API_KEY
+
+  local:
+    provider: ollama               # no key needed; OLLAMA_BASE_URL overrides the host
+    model: qwen2.5-coder:14b
+    timeout: 10m
+
+  gateway:
+    provider: litellm              # or openai-compatible for vLLM, LM Studio, TGI, etc.
+    model: <gateway-model-name>
+    base_url: https://llm-gateway.internal/v1
+    api_key_env: LITELLM_API_KEY
+    structured_output: json_object # json_schema | json_object | prompt
+
+  # Common settings, all optional:
+  #   max_tokens: 8192   temperature: 0.2   timeout: 5m   max_retries: 3
+  #   max_tokens_cap: 16384   # a call cut off at max_tokens is retried with twice the limit, up to this
+  #   headers: {X-Team: platform}
+
+# Let repos pick one of the profiles above with `model:` in .codereview.yaml.
+allow_repo_model: false
+
+# Mention handle in summaries and placeholders (@<bot_name> review). Default:
+# the user the code host token belongs to, or "codereview".
+# bot_name: acme-review
+
+review:
+  concurrency: 4            # parallel LLM calls per review
+  batch_tokens: 40000       # estimated prompt tokens per LLM call
+  max_files: 150            # larger PRs are not auto-reviewed
+  full_file_max_lines: 800  # files up to this size are sent whole for context
+  context_lines: 60         # larger files: this many lines around each change
+  verify: true              # second pass: drop false positives, ask questions, add missed major issues
+  verify_model: ""          # e.g. "bedrock:moonshotai.kimi-k2.5": a different model family checks better
+  # passes: 2              # review each batch twice and merge the findings (catches more, costs one more call per batch)
+  verify_can_drop: confident  # confident (default): drop speculative or clearly false findings at any severity; minor: only minor/nitpick; all
+  verify_can_add: false     # let the verifier add findings it thinks were missed (unverified; off by default)
+  # Cross-file context: call sites in other files of the functions the change
+  # edits, and definitions of the functions it calls, found with git grep in a
+  # checkout that has the PR's head commit (the working directory; --local:
+  # the repository). Without one the review runs without it.
+  cross_file:
+    enabled: true
+    max_symbols: 16         # symbols looked up per review
+    max_call_sites: 3       # call sites shown per changed symbol
+    max_tokens: 6000        # related code per prompt (never past batch_tokens)
+  # anchor_scores: true     # start scores from the previous review's, so they move only when the change does (--full rescores)
+  repo_config_file: .codereview.yaml
+  # commands: true          # list @bot chat commands in the summary footer; only when a webhook service (the console) answers them
+  # The approval rule (with --post). enabled approves without --approve;
+  # --approve=false turns it off for one run. Operator config only:
+  # .codereview.yaml can't set it.
+  # approve:
+  #   enabled: true
+  #   block: major            # critical | major | minor | nitpick | none
+  #   min_score: 0            # 1-100: also need every score this high
+  #   withdraw: true          # withdraw the bot's earlier approval when a review doesn't pass
+  defaults:                 # same keys as .codereview.yaml; repos override them
+    profile: balanced
+    max_comments: 25
+    path_filters: ["!**/testdata/**"]
+    # score_labels: true      # --score-labels (with --post)
+    # commit_status: true     # --commit-status (with --post)
+    # fail_on: critical       # --fail-on: exit 3 at this severity; repos may only make it stricter
+
+github:
+  # A token that can read the PR and post comments. In GitHub Actions the
+  # workflow token works (GITHUB_TOKEN is read automatically).
+  token: ${GITHUB_TOKEN}
+  # GitHub Enterprise Server: api_url: https://ghe.example.com/api/v3
+
+bitbucket:                          # Bitbucket Cloud
+  token: ${BITBUCKET_TOKEN}         # repository/project/workspace access token (Bearer)
+  # or an Atlassian API token: email: you@example.com, api_token: ${BITBUCKET_API_TOKEN}
+
+gitlab:
+  - base_url: https://gitlab.com
+    token: ${GITLAB_TOKEN}          # bot user or project/group access token, scope: api
+  - base_url: https://gitlab.internal.example.com
+    token: ${GITLAB_INTERNAL_TOKEN}
+    skip_tls_verify: false          # only for self-signed internal CAs

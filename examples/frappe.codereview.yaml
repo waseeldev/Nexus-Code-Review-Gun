@@ -1,0 +1,30 @@
+# Repository config for a Frappe / ERPNext custom app. Commit it as
+# .codereview.yaml on the default branch and set your Frappe version below.
+# Run ruff and frappe/semgrep-rules in CI as well: codereview does not run them.
+
+instructions: |
+  This is a Frappe v15 app. Use only APIs that exist in that version.
+  Flag frappe.db.sql built with string formatting; values go in parameters.
+  Flag ignore_permissions=True and allow_guest=True without a stated reason.
+
+path_instructions:
+  - path: "**/hooks.py"
+    instructions: Every dotted path must point to an existing function with the arguments Frappe passes it.
+  - path: "**/api/**"
+    instructions: |
+      @frappe.whitelist() methods are public to any logged-in user: they need an explicit
+      permission check (frappe.has_permission or doc.check_permission) and validated arguments.
+  - path: "**/doctype/**/*.py"
+    instructions: |
+      No frappe.db.commit() in controllers or doc_events. No self.save() in validate or on_update.
+      Flag frappe.get_doc or frappe.db queries inside loops.
+  - path: "**/patches/**"
+    instructions: Patches must be safe to run twice, be listed in patches.txt, and reload a DocType before using its new fields.
+
+# fixtures/ stays in: it can hold roles and permissions.
+path_filters:
+  - "!**/translations/**"
+  - "!**/locale/**"
+  - "!**/*.po"
+  - "!**/*.pot"
+  - "!**/public/dist/**"
