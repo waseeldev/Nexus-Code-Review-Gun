@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,20 @@ const (
 type Message struct {
 	Role    Role
 	Content string
+	// CachePrefix is the start of Content that later calls repeat exactly,
+	// together with the same system prompt and schema. Anthropic, and Claude
+	// on Bedrock, cache the prompt up to its end; a cache write costs extra,
+	// so set it only when later calls follow. Others ignore it (OpenAI and
+	// Gemini cache repeated prefixes on their own).
+	CachePrefix string
+}
+
+// splitCache returns the part of m to cache ("" for none) and the rest.
+func (m Message) splitCache() (prefix, rest string) {
+	if rest, ok := strings.CutPrefix(m.Content, m.CachePrefix); ok && rest != "" {
+		return m.CachePrefix, rest
+	}
+	return "", m.Content
 }
 
 // Schema asks the model for a JSON object matching a JSON Schema. Each
@@ -77,10 +92,11 @@ type Client interface {
 }
 
 // StructuredReporter is implemented by clients that can tell how they ask
-// for JSON output: "json_schema", "json_object", "forced_tool" or
-// "prompt" (schema in the prompt, JSON parsed from the text). Bedrock
-// starts with forced_tool and switches to prompt when a model rejects it,
-// so the answer can change after the first request.
+// for JSON output: "json_schema", "json_object", "forced_tool", "auto_tool"
+// (the prompt asks for the tool call) or "prompt" (schema in the prompt,
+// JSON parsed from the text). Anthropic and Bedrock start with forced_tool
+// and switch to auto_tool and prompt when a model rejects it, so the answer
+// can change after the first request.
 type StructuredReporter interface {
 	StructuredMode() string
 }

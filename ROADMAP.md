@@ -19,8 +19,6 @@ Active, assigned work belongs in GitHub Issues instead.
 - [ ] **Linter and SAST integration**: run configured tools (golangci-lint, eslint, semgrep,
   gitleaks) and let the model triage and explain their findings.
 - [ ] **Docstring and unit-test generation** commands.
-- [ ] **Prompt caching** for providers that support it (Anthropic, Bedrock, Gemini, OpenAI) to cut
-  the cost of shared system prompts across batches.
 
 ## Platforms
 

@@ -110,7 +110,7 @@ func TestOpenAIStructured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{System: "s", Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	resp, err := c.Complete(context.Background(), Request{System: "s", Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestOllamaJSONObjectNoKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{System: "s", Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	resp, err := c.Complete(context.Background(), Request{System: "s", Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestAnthropicToolUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{System: "sys", Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	resp, err := c.Complete(context.Background(), Request{System: "sys", Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestGeminiSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestBedrockForcedToolAndFallbacks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := Request{System: "be precise", Messages: []Message{{User, "hi"}}, Schema: testSchema}
+			req := Request{System: "be precise", Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema}
 			resp, err := c.Complete(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)

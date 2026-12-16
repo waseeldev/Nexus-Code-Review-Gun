@@ -252,6 +252,10 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 
 	outs := make([]verifyBatchOut, len(batches))
 	sem := make(chan struct{}, max(e.Limits.Concurrency, 1))
+	cachePrefix := ""
+	if e.warmCache(len(batches)) {
+		cachePrefix = prHdr
+	}
 	var wg sync.WaitGroup
 	for bi, vb := range batches {
 		wg.Add(1)
@@ -304,7 +308,7 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 			}
 			resp, err := complete(ctx, verifier, step, llm.Request{
 				System:   system,
-				Messages: []llm.Message{{Role: llm.User, Content: b.String()}},
+				Messages: []llm.Message{{Role: llm.User, Content: b.String(), CachePrefix: cachePrefix}},
 				Schema:   verifySchema,
 			})
 			var out verifyOutput
@@ -317,6 +321,9 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 			}
 			outs[bi] = verifyBatchOut{out: out, usage: resp.Usage}
 		}(bi, vb)
+		if bi == 0 && cachePrefix != "" {
+			wg.Wait()
+		}
 	}
 	wg.Wait()
 

@@ -389,6 +389,10 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 	passes := min(max(e.Limits.Passes, 1), 3)
 	results := make([]batchResult, len(batches)*passes)
 	sem := make(chan struct{}, max(e.Limits.Concurrency, 1))
+	cachePrefix := ""
+	if e.warmCache(len(results)) {
+		cachePrefix = prHeader
+	}
 	var wg sync.WaitGroup
 	for j := range results {
 		i, pass, b := j/passes, j%passes, batches[j/passes]
@@ -406,8 +410,11 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 			if passes > 1 {
 				label += fmt.Sprintf(" pass %d", pass+1)
 			}
-			results[i*passes+pass] = e.reviewUnits(ctx, system, prHeader, xf, b, pass, label)
+			results[i*passes+pass] = e.reviewUnits(ctx, system, prHeader, cachePrefix, xf, b, pass, label)
 		}(i, pass, b)
+		if j == 0 && cachePrefix != "" {
+			wg.Wait()
+		}
 	}
 	wg.Wait()
 
@@ -1385,7 +1392,7 @@ type batchFail struct {
 // max_tokens (after the client's own retries with a higher limit), the
 // batch is split in two and each half is reviewed on its own, down to
 // single units: fewer files per call means fewer findings to write.
-func (e *Engine) reviewUnits(ctx context.Context, system, prHeader string, xf *crossFile, b []unit, pass int, label string) batchResult {
+func (e *Engine) reviewUnits(ctx context.Context, system, prHeader, cachePrefix string, xf *crossFile, b []unit, pass int, label string) batchResult {
 	var user strings.Builder
 	user.WriteString(prHeader)
 	for _, u := range b {
@@ -1400,14 +1407,14 @@ func (e *Engine) reviewUnits(ctx context.Context, system, prHeader string, xf *c
 	}
 	resp, err := complete(ctx, e.LLM, "review "+label, llm.Request{
 		System:   system,
-		Messages: []llm.Message{{Role: llm.User, Content: user.String()}},
+		Messages: []llm.Message{{Role: llm.User, Content: user.String(), CachePrefix: cachePrefix}},
 		Schema:   reviewSchema,
 	})
 	if errors.Is(err, llm.ErrTruncated) && len(b) > 1 && ctx.Err() == nil {
 		mid := len(b) / 2
 		callLogFrom(ctx).note(fmt.Sprintf("review %s: split into %s.1 (%d unit(s)) and %s.2 (%d unit(s)) and reviewed again", label, label, mid, label, len(b)-mid))
-		r1 := e.reviewUnits(ctx, system, prHeader, xf, b[:mid], pass, label+".1")
-		r2 := e.reviewUnits(ctx, system, prHeader, xf, b[mid:], pass, label+".2")
+		r1 := e.reviewUnits(ctx, system, prHeader, cachePrefix, xf, b[:mid], pass, label+".1")
+		r2 := e.reviewUnits(ctx, system, prHeader, cachePrefix, xf, b[mid:], pass, label+".2")
 		return batchResult{
 			outs: append(r1.outs, r2.outs...),
 			usage: llm.Usage{

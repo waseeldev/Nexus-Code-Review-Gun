@@ -108,7 +108,7 @@ models:
 | Provider | `provider:` | Credentials | Structured output via |
 |---|---|---|---|
 | OpenAI | `openai` | `OPENAI_API_KEY` | `response_format: json_schema` |
-| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | forced tool use |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | forced tool use; a requested tool call on models that reject it (Claude Sonnet 5.5, Opus 5.5) |
 | Google Gemini | `gemini` | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | `responseJsonSchema` |
 | AWS Bedrock | `bedrock` | AWS default chain (env, SSO, IRSA, instance role), `region` | Converse forced tool (Anthropic, Nova, Mistral Large); schema prompt otherwise |
 | Azure OpenAI | `azure` | `AZURE_OPENAI_API_KEY` + `base_url` | `json_schema` |
@@ -187,6 +187,8 @@ Every review rates the change from **1 to 100** on **Quality**, **Security** and
 The summary says what every score below 80 rests on, for example `Security 62: 1 major (1 not posted inline, over max_comments)`, with the model's reason when it gave one. The JSON result has the same in `score_basis` (findings by severity and where they are, per score) and counts this review's new findings by severity in `severity_mix` (`critical`, `major`, `minor`, `nitpick`, `question`), so operators can spot a model that inflates severities. The reviewer and the verifier are both given examples of each severity and told to pick the lower one when unsure.
 
 The walkthrough step gives the scores. A field the model gets wrong there (a string where a list belongs, say) is ignored and the rest kept. If the walkthrough fails or gives no scores, the review has **no scores** rather than guessed ones: the JSON result leaves `scores` out and says why in `scores_note`, labels are left as they are, and the previous review's scores are kept for the next one to anchor to.
+
+**Prompt caching**: when a review needs more model calls than `review.concurrency` allows at once, the part every call repeats (instructions, guidelines, PR description, file list) is cached on Anthropic and on Claude in Bedrock, so later calls pay the much lower cache-read price for it. The first call then runs alone, to fill the cache. Smaller reviews don't cache, because writing a cache costs extra. A lower `concurrency` caches sooner but takes longer. OpenAI and Gemini cache repeated prompts on their own.
 
 A model answer cut off at its output limit (`max_tokens`; reasoning models and large batches hit it most) is not taken as a complete review. The call is sent again with twice the limit, up to the model's `max_tokens_cap` (default twice `max_tokens`); a review batch still cut off is split in two and each half reviewed again. The walkthrough uses the model's `max_tokens` instead of a fixed 4,096. The JSON result lists every model call with its `stop_reason` in `llm_calls`, and each cut-off answer, with what was done about it, in `truncated` (also shown in the summary's details), so you can tune `max_tokens` and `review.batch_tokens`.
 

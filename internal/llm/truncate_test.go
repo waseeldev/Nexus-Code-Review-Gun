@@ -57,7 +57,7 @@ func TestAnthropicTruncatedToolCallRetriedWithHigherLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestTruncatedAtCapIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	_, err = c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	var te *TruncatedError
 	if !errors.As(err, &te) || !errors.Is(err, ErrTruncated) {
 		t.Fatalf("want a truncation error, got %v", err)
@@ -99,7 +99,7 @@ func TestOpenAILengthIsTruncatedNotInnerObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	_, err = c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	if !errors.Is(err, ErrTruncated) {
 		t.Fatalf("want ErrTruncated, got %v", err)
 	}
@@ -114,7 +114,7 @@ func TestGeminiMaxTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema}); !errors.Is(err, ErrTruncated) {
+	if _, err := c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema}); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("want ErrTruncated, got %v", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestHigherLimitRejectedKeepsTruncation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	_, err = c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	var te *TruncatedError
 	if !errors.As(err, &te) || te.MaxTokens != 8192 {
 		t.Fatalf("want the original truncation, got %v", err)
@@ -144,7 +144,7 @@ func TestTextTruncationReturnsAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, MaxTokens: 1000})
+	resp, err := c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, MaxTokens: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestBedrockMaxTokensStopReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Complete(context.Background(), Request{Messages: []Message{{User, "hi"}}, Schema: testSchema})
+	_, err = c.Complete(context.Background(), Request{Messages: []Message{{Role: User, Content: "hi"}}, Schema: testSchema})
 	var te *TruncatedError
 	if !errors.As(err, &te) || te.Model != "bedrock:vendor.model-x" || te.OutputTokens != 8192 {
 		t.Fatalf("want a truncation error, got %v", err)

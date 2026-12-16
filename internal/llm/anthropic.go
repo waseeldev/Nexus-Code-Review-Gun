@@ -3,11 +3,13 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 )
 
 func init() {
@@ -19,6 +21,8 @@ type anthropicClient struct {
 	url     string
 	headers map[string]string
 	hc      *http.Client
+
+	noForcedTool atomic.Bool // the model rejected a forced tool call
 }
 
 func newAnthropic(cfg ModelConfig) (*anthropicClient, error) {
@@ -40,8 +44,14 @@ func newAnthropic(cfg ModelConfig) (*anthropicClient, error) {
 
 func (c *anthropicClient) Name() string { return "anthropic:" + c.cfg.Model }
 
-// StructuredMode implements StructuredReporter.
-func (c *anthropicClient) StructuredMode() string { return "forced_tool" }
+// StructuredMode implements StructuredReporter: forced_tool until the
+// model rejects forced tool use, then auto_tool.
+func (c *anthropicClient) StructuredMode() string {
+	if c.noForcedTool.Load() {
+		return "auto_tool"
+	}
+	return "forced_tool"
+}
 
 type anthropicResponse struct {
 	Model      string `json:"model"`
@@ -60,32 +70,59 @@ type anthropicResponse struct {
 	} `json:"usage"`
 }
 
+// Complete forces the tool call where the model allows it. Newer models
+// (Claude Sonnet 5.5, Opus 5.5, Fable 5.1 and later) answer 400 to that: it
+// is detected on the first call and remembered.
 func (c *anthropicClient) Complete(ctx context.Context, req Request) (*Response, error) {
+	forced := req.Schema != nil && !c.noForcedTool.Load()
+	resp, err := c.messages(ctx, req, forced)
+	var ae *APIError
+	if forced && errors.As(err, &ae) && ae.StatusCode == http.StatusBadRequest && strings.Contains(ae.Body, "tool_choice") {
+		c.noForcedTool.Store(true)
+		return c.messages(ctx, req, false)
+	}
+	return resp, err
+}
+
+func (c *anthropicClient) messages(ctx context.Context, req Request, forced bool) (*Response, error) {
 	msgs := make([]map[string]any, 0, len(req.Messages))
 	for _, m := range req.Messages {
-		msgs = append(msgs, map[string]any{"role": string(m.Role), "content": m.Content})
+		var content any = m.Content
+		if prefix, rest := m.splitCache(); prefix != "" {
+			// The cache covers everything before the mark: tools, system, prefix.
+			content = []map[string]any{
+				{"type": "text", "text": prefix, "cache_control": map[string]any{"type": "ephemeral"}},
+				{"type": "text", "text": rest},
+			}
+		}
+		msgs = append(msgs, map[string]any{"role": string(m.Role), "content": content})
 	}
 	maxTok := req.MaxTokens
 	if maxTok == 0 {
 		maxTok = c.cfg.MaxTokens
 	}
 	body := map[string]any{"model": c.cfg.Model, "max_tokens": maxTok, "messages": msgs}
-	if req.System != "" {
-		body["system"] = req.System
-	}
+	system := req.System
 	if t := firstTemp(req.Temperature, c.cfg.Temperature); t != nil {
 		body["temperature"] = *t
 	}
 	if req.Schema != nil {
-		// Forced tool use is Anthropic's structured-output mechanism: the
-		// tool input is the JSON object.
+		// The tool input is the JSON object.
 		name := schemaName(req.Schema)
 		body["tools"] = []map[string]any{{
 			"name":         name,
 			"description":  firstNonEmpty(req.Schema.Description, "Return the result."),
 			"input_schema": req.Schema.JSON,
 		}}
-		body["tool_choice"] = map[string]any{"type": "tool", "name": name}
+		if forced {
+			body["tool_choice"] = map[string]any{"type": "tool", "name": name}
+		} else {
+			body["tool_choice"] = map[string]any{"type": "auto", "disable_parallel_tool_use": true}
+			system += "\n\nGive your whole answer as one call of the `" + name + "` tool. Do not answer in text."
+		}
+	}
+	if system != "" {
+		body["system"] = system
 	}
 	var out anthropicResponse
 	if err := httpJSON(ctx, c.hc, "anthropic", c.url, c.headers, body, &out); err != nil {

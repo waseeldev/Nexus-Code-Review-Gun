@@ -54,8 +54,9 @@ type ModelResult struct {
 	Model    string `json:"model"`
 	Verifier string `json:"verifier,omitempty"`
 	// StructuredOutput is how the client asked for JSON at the end of the
-	// run: json_schema, json_object, forced_tool or prompt. For Bedrock,
-	// "prompt" means the model rejected forced tool use.
+	// run: json_schema, json_object, forced_tool, auto_tool or prompt.
+	// "auto_tool" (Anthropic) and "prompt" (Bedrock) mean the model
+	// rejected forced tool use.
 	StructuredOutput string `json:"structured_output,omitempty"`
 	VerifyStructured string `json:"verify_structured_output,omitempty"`
 

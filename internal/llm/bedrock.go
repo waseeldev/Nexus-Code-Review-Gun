@@ -35,6 +35,7 @@ type bedrockClient struct {
 
 	noForcedTool atomic.Bool
 	noSystem     atomic.Bool
+	noCache      atomic.Bool
 }
 
 func newBedrock(cfg ModelConfig) (*bedrockClient, error) {
@@ -74,7 +75,7 @@ func (c *bedrockClient) StructuredMode() string {
 }
 
 func (c *bedrockClient) Complete(ctx context.Context, req Request) (*Response, error) {
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 4; attempt++ {
 		forced := req.Schema != nil && !c.noForcedTool.Load()
 		resp, err := c.converse(ctx, req, forced, c.noSystem.Load())
 		if err == nil {
@@ -84,6 +85,8 @@ func (c *bedrockClient) Complete(ctx context.Context, req Request) (*Response, e
 		switch {
 		case msg == "":
 			return nil, err
+		case !c.noCache.Load() && strings.Contains(msg, "cach"): // "cachePoint", "prompt caching"
+			c.noCache.Store(true)
 		case forced && (strings.Contains(msg, "tool") || strings.Contains(msg, "toolchoice")):
 			c.noForcedTool.Store(true)
 		case !c.noSystem.Load() && req.System != "" && strings.Contains(msg, "system"):
@@ -113,10 +116,16 @@ func (c *bedrockClient) converse(ctx context.Context, req Request, forced, syste
 		if i == 0 && systemInUser && system != "" {
 			text = "<instructions>\n" + system + "\n</instructions>\n\n" + text
 		}
-		in.Messages = append(in.Messages, types.Message{
-			Role:    role,
-			Content: []types.ContentBlock{&types.ContentBlockMemberText{Value: text}},
-		})
+		content := []types.ContentBlock{&types.ContentBlockMemberText{Value: text}}
+		// Other model families reject cache points or cache on their own.
+		if prefix, rest := m.splitCache(); prefix != "" && !systemInUser && !c.noCache.Load() && strings.Contains(c.cfg.Model, "anthropic.claude") {
+			content = []types.ContentBlock{
+				&types.ContentBlockMemberText{Value: prefix},
+				&types.ContentBlockMemberCachePoint{Value: types.CachePointBlock{Type: types.CachePointTypeDefault}},
+				&types.ContentBlockMemberText{Value: rest},
+			}
+		}
+		in.Messages = append(in.Messages, types.Message{Role: role, Content: content})
 	}
 	maxTok := req.MaxTokens
 	if maxTok == 0 {

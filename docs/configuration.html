@@ -134,7 +134,7 @@
     <div class="tablewrap"><table>
       <thead><tr><th>Key</th><th>Default</th><th>Meaning</th></tr></thead>
       <tbody>
-        <tr><td><code>concurrency</code></td><td><code>4</code></td><td>Parallel model calls per review.</td></tr>
+        <tr><td><code>concurrency</code></td><td><code>4</code></td><td>Parallel model calls per review. A review that needs more calls than this caches the shared part of the prompt on Claude.</td></tr>
         <tr><td><code>batch_tokens</code></td><td><code>40000</code></td><td>Estimated prompt tokens per call.</td></tr>
         <tr><td><code>max_files</code></td><td><code>150</code></td><td>PRs with more reviewable files are skipped.</td></tr>
         <tr><td><code>full_file_max_lines</code></td><td><code>800</code></td><td>Files up to this size are sent whole for context.</td></tr>

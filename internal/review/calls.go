@@ -59,6 +59,7 @@ func complete(ctx context.Context, c llm.Client, step string, req llm.Request) (
 	req.Messages = slices.Clone(req.Messages)
 	for i := range req.Messages {
 		req.Messages[i].Content = maskSecrets(req.Messages[i].Content)
+		req.Messages[i].CachePrefix = maskSecrets(req.Messages[i].CachePrefix)
 	}
 	resp, err := c.Complete(ctx, req)
 	l := callLogFrom(ctx)
@@ -99,6 +100,12 @@ func complete(ctx context.Context, c llm.Client, step string, req llm.Request) (
 	l.mu.Unlock()
 	return resp, err
 }
+
+// warmCache reports whether n calls that share the start of their prompt
+// should cache it. Calls in flight together cannot read each other's cache,
+// so the first one then runs alone; that is only worth the wait when the
+// calls do not fit in one parallel round anyway.
+func (e *Engine) warmCache(n int) bool { return n > max(e.Limits.Concurrency, 1) }
 
 func plural(n int, one, many string) string {
 	if n == 1 {

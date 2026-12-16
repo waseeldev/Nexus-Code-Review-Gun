@@ -11,14 +11,15 @@ diffs with known bugs and clean diffs, and reports per model:
   way.
 - **False positives on clean diffs**: findings on diffs that have no bugs.
 - **Cost and latency**: input/output tokens and wall time per case.
-- **Structured output**: how JSON was requested (`json_schema`, `json_object`, `forced_tool` or
-  `prompt`), JSON failures (responses without a usable JSON object) and partial or failed runs
+- **Structured output**: how JSON was requested (`json_schema`, `json_object`, `forced_tool`,
+  `auto_tool` or `prompt`), JSON failures (responses without a usable JSON object) and partial or failed runs
   (review batches that errored).
 
 For Bedrock, the structured-output column shows whether **forced tool use** works for the model
 family: the client starts with a forced tool call and, if the model rejects it, falls back to
 the schema in the prompt for the rest of the run. `forced_tool` means it worked; `prompt` means
-the model rejected it.
+the model rejected it. The Anthropic client does the same, but falls back to `auto_tool`: the tool is
+still offered and the prompt asks for it (Claude Sonnet 5.5 and Opus 5.5 reject forced tool use).
 
 ## Results
 
