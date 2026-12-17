@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.14.0](https://github.com/waseeldev/Nexus-Code-Review-Gun/releases/tag/v0.14.0) (2026-12-17)
+
+First versioned release of this repository, based on divmora/code-review-bot 0.13.0.
+
+
+### Features
+
+* **llm:** prompt caching, and a fallback for models that reject a forced tool call
+* **review:** don't send file content the diff already shows
+* **eval:** Frappe benchmark cases
+
+
+### Bug Fixes
+
+* **action:** install the code of this repository instead of the original project
+
 ## [0.13.0](https://github.com/divmora/code-review-bot/compare/v0.12.1...v0.13.0) (2026-12-13)
 
 

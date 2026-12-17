@@ -57,18 +57,18 @@ codereview ask https://github.com/org/repo/pull/123 "Is the retry loop safe unde
 
 Nothing is written to a PR unless you pass `--post`.
 
-Or build a Docker image, whose entrypoint is the `codereview` binary:
+Or use the Docker image, whose entrypoint is the `codereview` binary:
 
+<!-- x-release-please-start-version -->
 ```bash
-docker build -t nexus-code-review-gun .
-
 docker run --rm -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY -e GITHUB_TOKEN \
-  nexus-code-review-gun review https://github.com/org/repo/pull/123
+  ghcr.io/waseeldev/nexus-code-review-gun:0.14.0 review https://github.com/org/repo/pull/123
 
 # local changes: mount the repository at /workspace
 docker run --rm -v "$PWD:/workspace" -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY \
-  nexus-code-review-gun review --local
+  ghcr.io/waseeldev/nexus-code-review-gun:0.14.0 review --local
 ```
+<!-- x-release-please-end -->
 
 ## How it works
 
@@ -127,16 +127,18 @@ Every response is also parsed leniently (fenced or prose-wrapped JSON), so weake
 
 **GitHub Actions**: see [`examples/github-workflow.yml`](examples/github-workflow.yml).
 
+<!-- x-release-please-start-version -->
 ```yaml
-- uses: waseeldev/Nexus-Code-Review-Gun@main   # safer: a commit SHA instead of main
+- uses: waseeldev/Nexus-Code-Review-Gun@v0.14.0
   with:
     model: anthropic:claude-sonnet-5-5
     fail-on: critical          # optional gate
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+<!-- x-release-please-end -->
 
-This repository has no published image or binaries yet. The GitLab and Bitbucket examples below still download the original `divmora/code-review-bot`: build the Docker image above, push it to your registry and use it there instead.
+This repository publishes no binaries, so the Bitbucket example below still downloads the original `divmora/code-review-bot`.
 
 **GitLab CI**: see [`examples/gitlab-ci.yml`](examples/gitlab-ci.yml). The MR is detected from `CI_*` variables; set `GITLAB_TOKEN` (`api` scope) and your provider key as masked variables.
 
