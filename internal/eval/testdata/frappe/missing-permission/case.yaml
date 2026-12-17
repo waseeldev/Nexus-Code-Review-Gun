@@ -1,0 +1,11 @@
+title: "Let the dashboard change a credit limit"
+description: |
+  Adds `update_credit_limit` for the credit limit dialog on the sales dashboard.
+language: python
+expect:
+  - id: no-permission
+    path: acme/api/customer.py
+    start_line: 12
+    end_line: 17
+    categories: [security, bug]
+    note: "A whitelisted method can be called by any logged-in user, and frappe.db.set_value checks no permissions: anyone can change any credit limit. Check write permission on the Customer first."

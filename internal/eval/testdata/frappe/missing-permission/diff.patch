@@ -1,0 +1,17 @@
+diff --git a/acme/api/customer.py b/acme/api/customer.py
+index 46a7d33..34c37de 100644
+--- a/acme/api/customer.py
++++ b/acme/api/customer.py
+@@ -7,3 +7,12 @@ def get_invoice_status(name):
+     doc = frappe.get_doc("Sales Invoice", name)
+     doc.check_permission("read")
+     return doc.status
++
++
++@frappe.whitelist()
++def update_credit_limit(customer, credit_limit):
++    """Set a customer's credit limit from the dashboard dialog."""
++    if not customer:
++        frappe.throw(_("Customer is required"))
++    frappe.db.set_value("Customer", customer, "custom_credit_limit", frappe.utils.flt(credit_limit))
++    return {"customer": customer, "credit_limit": credit_limit}

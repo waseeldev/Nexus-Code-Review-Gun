@@ -1,0 +1,12 @@
+diff --git a/acme/metering/doctype/meter_reading/meter_reading.py b/acme/metering/doctype/meter_reading/meter_reading.py
+index 3bb4c8a..070f193 100644
+--- a/acme/metering/doctype/meter_reading/meter_reading.py
++++ b/acme/metering/doctype/meter_reading/meter_reading.py
+@@ -7,3 +7,7 @@ class MeterReading(Document):
+     def validate(self):
+         if flt(self.current_reading) < flt(self.previous_reading):
+             frappe.throw("Current reading is below the previous reading")
++
++    def on_update(self):
++        self.consumption = flt(self.current_reading) - flt(self.previous_reading)
++        self.save()

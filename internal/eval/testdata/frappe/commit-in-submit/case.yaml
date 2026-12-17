@@ -1,0 +1,10 @@
+title: "Make long stock transfers release their locks sooner"
+description: |
+  Commits after each row so that big transfers do not hold row locks for the whole submit.
+language: python
+expect:
+  - id: partial-transfer
+    path: acme/stock/doctype/stock_transfer/stock_transfer.py
+    start_line: 10
+    categories: [bug, reliability]
+    note: "A later row that fails (not enough stock) can no longer roll back the earlier rows: the stock has moved, but the transfer is not submitted."

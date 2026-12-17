@@ -1,0 +1,11 @@
+title: "Store the consumption on a meter reading"
+description: |
+  Computes `consumption` whenever a reading is saved.
+language: python
+expect:
+  - id: recursive-save
+    path: acme/metering/doctype/meter_reading/meter_reading.py
+    start_line: 11
+    end_line: 13
+    categories: [bug, reliability, performance]
+    note: "save() runs on_update again, so saving a reading recurses without end. Set the field in validate, or use db_set."

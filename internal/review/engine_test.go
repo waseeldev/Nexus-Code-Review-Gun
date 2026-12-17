@@ -326,6 +326,52 @@ func TestContextExcerptForLargeFiles(t *testing.T) {
 	}
 }
 
+// Every line of the new file reaches the model once: in the diff or, for
+// the rest and around small hunks, in the context.
+func TestContextLeavesOutWhatTheDiffShows(t *testing.T) {
+	src := func(n int) string {
+		var b strings.Builder
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&b, "line %d\n", i)
+		}
+		return b.String()
+	}
+	hunk := func(start, n int) diff.Hunk {
+		h := diff.Hunk{NewStart: start, NewLines: n}
+		for i := range n {
+			h.Lines = append(h.Lines, diff.Line{Kind: diff.Add, NewNo: start + i, Text: fmt.Sprintf("line %d", start+i)})
+		}
+		return h
+	}
+	e := &Engine{Limits: config.Review{FullFileMaxLines: 800, ContextLines: 20}}
+	for _, n := range []int{1, 100, 1000} { // a new file, also one over the limit
+		if got := e.contextBlock(src(n), []diff.Hunk{hunk(1, n)}); got != "" {
+			t.Errorf("new file of %d lines is sent twice:\n%.200s", n, got)
+		}
+	}
+	for _, hunks := range [][]diff.Hunk{
+		{hunk(10, 3), hunk(30, 20), hunk(60, 15)},
+		{hunk(1, 20), hunk(81, 20)}, // first and last line
+		{{NewStart: 40, NewLines: 0}},
+	} {
+		f := &diff.File{Path: "a.go", Hunks: hunks}
+		block := e.contextBlock(src(100), hunks)
+		text := fileBlock(f, hunks, nil, block, "")
+		for i := 1; i <= 100; i++ {
+			line := fmt.Sprintf("| line %d\n", i)
+			if !strings.Contains(text, line) {
+				t.Fatalf("line %d is lost:\n%s", i, text)
+			}
+			if h := f.HunkFor(i); h != nil && strings.Contains(block, line) != (h.NewLines < minDiffGap) {
+				t.Errorf("line %d of a %d-line hunk: wrong place", i, h.NewLines)
+			}
+		}
+	}
+	if b := e.contextBlock(src(100), []diff.Hunk{hunk(30, 20)}); !strings.Contains(b, "line 29\n  ... | (lines 30-49 are in the diff below)\n   50 | line 50") {
+		t.Errorf("gap not marked:\n%s", b)
+	}
+}
+
 func TestVerificationPass(t *testing.T) {
 	fake := &scripted{
 		review: func(llm.Request) (string, error) {

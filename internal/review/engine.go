@@ -652,19 +652,40 @@ func finishPiece(h diff.Hunk) diff.Hunk {
 	return h
 }
 
-// contextBlock renders the new file for context: whole when it is small,
-// otherwise numbered excerpts around the hunks.
+// minDiffGap is the shortest hunk left out of <full_content>: the diff has
+// those lines already, but many small gaps would make the file hard to read.
+const minDiffGap = 15
+
+// contextBlock renders the new file for context: what the diff does not
+// show when the file is small, otherwise numbered excerpts around the
+// hunks. It is empty when the diff shows the whole file (a new file).
 func (e *Engine) contextBlock(content string, hunks []diff.Hunk) string {
 	if content == "" {
 		return ""
 	}
 	lines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+	if len(hunks) == 1 && hunks[0].NewLines >= len(lines) {
+		return ""
+	}
 	if len(lines) <= e.Limits.FullFileMaxLines {
 		var b strings.Builder
 		fmt.Fprintf(&b, "<full_content lines=\"%d\">\n", len(lines))
-		for i, l := range lines {
-			fmt.Fprintf(&b, "%5d | %s\n", i+1, escapeCodeTags(l))
+		next := 1
+		write := func(to int) {
+			for ; next <= to; next++ {
+				fmt.Fprintf(&b, "%5d | %s\n", next, escapeCodeTags(lines[next-1]))
+			}
 		}
+		for _, h := range hunks {
+			end := h.NewStart + h.NewLines - 1
+			if h.NewLines < minDiffGap || h.NewStart < next || end > len(lines) {
+				continue
+			}
+			write(h.NewStart - 1)
+			fmt.Fprintf(&b, "  ... | (lines %d-%d are in the diff below)\n", h.NewStart, end)
+			next = end + 1
+		}
+		write(len(lines))
 		b.WriteString("</full_content>\n")
 		return b.String()
 	}

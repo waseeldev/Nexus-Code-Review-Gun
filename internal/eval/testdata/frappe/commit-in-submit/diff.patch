@@ -1,0 +1,12 @@
+diff --git a/acme/stock/doctype/stock_transfer/stock_transfer.py b/acme/stock/doctype/stock_transfer/stock_transfer.py
+index 713fd08..3a202c7 100644
+--- a/acme/stock/doctype/stock_transfer/stock_transfer.py
++++ b/acme/stock/doctype/stock_transfer/stock_transfer.py
+@@ -7,6 +7,7 @@ class StockTransfer(Document):
+         for row in self.items:
+             self.move(row.item_code, self.from_warehouse, -row.qty)
+             self.move(row.item_code, self.to_warehouse, row.qty)
++            frappe.db.commit()
+ 
+     def move(self, item_code, warehouse, qty):
+         bin_doc = frappe.get_doc("Bin", {"item_code": item_code, "warehouse": warehouse}, for_update=True)

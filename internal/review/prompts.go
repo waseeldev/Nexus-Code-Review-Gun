@@ -38,7 +38,8 @@ You review only the changes shown, and you are precise, concrete and kind.
 How the input is laid out:
 - Each <file> holds one changed file. <diff> shows its hunks with NEW-side line numbers:
   "  42 + | code" is an added line, "  42   | code" is unchanged context, "     - | code" is a removed line.
-- <full_content>, when present, is the whole new file with line numbers, for context only.
+- <full_content>, when present, is the whole new file with line numbers, for context only. A gap marked "..." is a
+  range of lines shown in the file's <diff> instead. A new file has no <full_content>: its <diff> is the whole file.
 - <context_excerpt>, used instead for large files, shows numbered lines of the new file around each change
   (gaps marked "..."), for context only. Code outside the excerpt exists but is not shown: do not assume a
   function or variable is missing just because you cannot see it.

@@ -43,6 +43,7 @@ codereview eval --models openai:<model>,bedrock:<model-id>,ollama:qwen2.5-coder:
 codereview eval --models kimi --runs 3            # a profile from codereview.yaml; 3 runs per case
 codereview eval --list                            # list the cases
 codereview eval --case python/ --case go/map-race # only some cases
+codereview eval --case frappe/                    # Frappe and ERPNext apps
 codereview eval --format json --output kimi.json  # full report, per-case details included
 codereview eval --from kimi.json --from qwen.json --format markdown   # table rows from saved runs
 ```

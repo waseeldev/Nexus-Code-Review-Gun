@@ -1,0 +1,4 @@
+title: "Show the overdue total on the customer page"
+description: |
+  Adds `get_overdue_total`, which checks read permission and binds its parameters.
+language: python

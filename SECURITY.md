@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-Security fixes go into the latest minor release ([see Releases](https://github.com/divmora/code-review-bot/releases/latest)). Upgrade to it to get them; older releases are not patched.
+Security fixes go to the `main` branch of [this repository](https://github.com/waseeldev/Nexus-Code-Review-Gun). Update to its latest commit to get them; older commits are not patched.
 
 ## Published advisories
 
-All fixed in **0.6.0**; versions before 0.6.0 are affected.
+From the original project, [divmora/code-review-bot](https://github.com/divmora/code-review-bot). All were fixed in its version **0.6.0**, which this repository is newer than.
 
 | Advisory | Severity | Summary |
 |---|---|---|
@@ -18,12 +18,9 @@ All fixed in **0.6.0**; versions before 0.6.0 are affected.
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue**. Report privately:
+Please **do not open a public issue**. Report privately with [a private advisory](https://github.com/waseeldev/Nexus-Code-Review-Gun/security/advisories/new) on GitHub.
 
-- Email `security@divmora.com`, or
-- open a private advisory at [github.com/divmora/code-review-bot/security/advisories/new](https://github.com/divmora/code-review-bot/security/advisories/new).
-
-Include a description, impact, reproduction steps and any suggested fix. We acknowledge within 48 hours, triage within 5 business days, and coordinate disclosure with you.
+Include a description, impact, reproduction steps and any suggested fix. We will coordinate disclosure with you.
 
 ## Operating the bot safely
 
@@ -33,7 +30,7 @@ Include a description, impact, reproduction steps and any suggested fix. We ackn
   - GitLab: a dedicated bot user or project/group access token with `api` scope, Developer role.
   - Bitbucket Cloud: a repository access token with Pull requests: Write and Repositories: Read (add Pipelines/build status write for `--commit-status`).
 - **Untrusted PRs**: PR content is passed to the model as data, and repo review rules are read from the base commit. Treat model output as advisory: the CLI comments, and never merges or pushes. It approves only when you pass `--approve` or set `review.approve.enabled` in the operator config, under the rule in `review.approve` (`block`, `min_score`); a repository's `.codereview.yaml` can't turn approvals on. Don't let the bot's approval alone satisfy required approvals on sensitive branches, and give its token no more rights than approving needs.
-- **State key**: set `CODEREVIEW_STATE_KEY` (a long random secret, the same on every run; the console sets one per code host) so the bot signs what it posts and still recognises its own comments after the token changes to another user. Without it, only the token user's comments count. With it, when the token has no user of its own (a GitHub App, the Actions `GITHUB_TOKEN`, a Bitbucket access token), only signed comments count, so comments the bot posted before the key was set are no longer recognised.
+- **State key**: set `CODEREVIEW_STATE_KEY` (a long random secret, the same on every run) so the bot signs what it posts and still recognises its own comments after the token changes to another user. Without it, only the token user's comments count. With it, when the token has no user of its own (a GitHub App, the Actions `GITHUB_TOKEN`, a Bitbucket access token), only signed comments count, so comments the bot posted before the key was set are no longer recognised.
 - **Tokens stay on their host**: `GITLAB_TOKEN` is sent only to `GITLAB_URL`, `CI_SERVER_URL` or gitlab.com and `GITHUB_TOKEN` only to `GITHUB_API_URL`; configure every other host explicitly.
 - **Forks**: don't expose provider keys to workflows triggered by forked PRs (`pull_request_target` with checkout of fork code is unsafe). The example workflow skips forks.
 - **TLS**: `skip_tls_verify` exists only for self-managed GitLab with private CAs; prefer adding the CA to the image trust store.

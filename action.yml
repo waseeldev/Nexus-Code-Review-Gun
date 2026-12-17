@@ -23,9 +23,6 @@ inputs:
     description: Ignore previous reviews and review every file
     required: false
     default: "false"
-  version:
-    description: code-review-bot version to install (defaults to the action ref)
-    required: false
   github-token:
     description: Token used to read the PR and post comments
     required: false
@@ -40,9 +37,8 @@ runs:
         cache: false
     - name: Install codereview
       shell: bash
-      env:
-        VERSION: ${{ inputs.version || github.action_ref || 'latest' }}
-      run: go install "github.com/divmora/code-review-bot/cmd/codereview@${VERSION}"
+      working-directory: ${{ github.action_path }} # this repository at the action ref
+      run: go install ./cmd/codereview
     - name: Review
       shell: bash
       env:
