@@ -214,7 +214,7 @@ func CWDConfigTracked() bool {
 	// icase: on Windows and macOS a tracked CodeReview.yaml opens as codereview.yaml.
 	err := exec.Command("git", "ls-files", "--error-unmatch", "--", ":(icase)"+filepath.Base(f)).Run()
 	var exit *exec.ExitError
-	return !(errors.As(err, &exit) && exit.ExitCode() == 1) // 1: not tracked
+	return !errors.As(err, &exit) || exit.ExitCode() != 1 // 1: not tracked
 }
 
 // InGitCheckout reports whether dir sits inside a git repository checkout.
