@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.0](https://github.com/waseeldev/Nexus-Code-Review-Gun/compare/v0.15.0...v0.16.0) (2026-12-18)
+
+
+### Features
+
+* initial release of AI code review bot ([f0e88bb](https://github.com/waseeldev/Nexus-Code-Review-Gun/commit/f0e88bb1673ea30e82ce6b5ed129d47707a35a834f05735ea034c58cd1d0e869))
+
+
+### Bug Fixes
+
+* simplify tracked-config check to satisfy the linter ([8764a19](https://github.com/waseeldev/Nexus-Code-Review-Gun/commit/8764a19d5eccb8d309cae17e5a17a23832eea70e0f1b818919dada60b548ab1a))
+
 ## 0.15.0 (2026-12-17)
 
 
