@@ -152,6 +152,7 @@ func cmdReview(ctx context.Context, args []string) error {
 	format := fs.String("format", "text", "output: text, markdown, json, sarif")
 	output := fs.String("output", "", "write the report to a file instead of stdout")
 	failOn := fs.String("fail-on", "", "exit 3 if a finding is at least this severe: critical, major, minor, nitpick")
+	minScore := fs.Int("min-score", 0, "exit 3 if the Quality, Security or Maintainability score is below this (1 to 100); 0 ignores the scores")
 	profile := fs.String("profile", "", "override review profile: chill, balanced, assertive")
 	maxComments := fs.Int("max-comments", 0, "override the inline comment limit")
 	minSeverity := fs.String("min-severity", "", "drop findings below this severity: critical, major, minor, nitpick")
@@ -196,6 +197,9 @@ func cmdReview(ctx context.Context, args []string) error {
 			return err
 		}
 		failOnFlag = failOn
+	}
+	if *minScore < 0 || *minScore > 100 {
+		return fmt.Errorf("--min-score %d: want 0 to 100", *minScore)
 	}
 	// CODEREVIEW_OVERRIDES carries per-repository settings as JSON (set by
 	// Divmora Code Review Console); flags override it.
@@ -283,7 +287,7 @@ func cmdReview(ctx context.Context, args []string) error {
 	if *diagramOnly {
 		return diagramOnlyRun(ctx, runner, client, ref, *post, ov, *format, *output, logger)
 	}
-	out, err := runner.Review(ctx, client, ref, app.Options{Auto: *auto, Full: *full, Post: *post, Overrides: ov, ScoreLabels: given("score-labels", *scoreLabels), CommitStatus: given("commit-status", *commitStatus), FailOn: failOnFlag, Approval: approval})
+	out, err := runner.Review(ctx, client, ref, app.Options{Auto: *auto, Full: *full, Post: *post, Overrides: ov, ScoreLabels: given("score-labels", *scoreLabels), CommitStatus: given("commit-status", *commitStatus), FailOn: failOnFlag, MinScore: *minScore, Approval: approval})
 	if err != nil {
 		return err
 	}
@@ -295,7 +299,7 @@ func cmdReview(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		return failOnExit(out, logger)
+		return gateExit(out, *minScore, logger)
 	}
 	res := out.Result
 	var text string
@@ -343,7 +347,43 @@ func cmdReview(ctx context.Context, args []string) error {
 	} else if *post {
 		logger.Info("published review", "pr", ref.String(), "inline_comments", out.Posted, "not_inline", len(out.Rejected)+len(res.Overflow))
 	}
-	return failOnExit(out, logger)
+	return gateExit(out, *minScore, logger)
+}
+
+// gateExit applies --fail-on, then --min-score.
+func gateExit(out *app.Outcome, minScore int, logger *slog.Logger) error {
+	if err := failOnExit(out, logger); err != nil {
+		return err
+	}
+	return minScoreExit(out, minScore, logger)
+}
+
+// minScoreExit is exit code 3 when a score is below min, and an error when a
+// review that ran can't be scored, so a failed review never passes the gate.
+// With nothing to review, the last review's scores still count.
+func minScoreExit(out *app.Outcome, min int, logger *slog.Logger) error {
+	if min == 0 {
+		return nil
+	}
+	scores, res := out.PrevScores, out.Result
+	if res != nil && (res.Scores != nil || res.TooLarge || len(res.Reviewed) > 0) {
+		if scores = res.Scores; scores == nil {
+			return errors.New("--min-score: the review gave no scores (the change is too large, or the summary step failed)")
+		}
+	}
+	if scores == nil {
+		return nil
+	}
+	for _, n := range review.ScoreNames {
+		if v := scores.Get(n); v < min {
+			logger.Warn("failing: score below min-score", "score", n, "value", v, "min_score", min)
+			return exitCode(3)
+		}
+	}
+	if res != nil && res.Incomplete {
+		return errors.New("--min-score: part of the change was not reviewed")
+	}
+	return nil
 }
 
 // failOnExit is exit code 3 when an unresolved finding meets fail_on.

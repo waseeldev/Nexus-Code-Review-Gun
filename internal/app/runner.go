@@ -89,6 +89,9 @@ type Options struct {
 	// FailOn is --fail-on when given; nil follows the config's fail_on.
 	// The result is Outcome.FailOn: the caller decides the exit code.
 	FailOn *string
+	// MinScore is --min-score: a commit already reviewed but without scores
+	// is reviewed again rather than skipped. The caller decides the exit code.
+	MinScore int
 	// Approval approves the PR when the review passes its rule, and may
 	// withdraw an earlier approval (with Post only). Nil leaves approvals
 	// alone.
@@ -112,6 +115,9 @@ type Outcome struct {
 	// Unresolved are the findings FailOn applies to: this review's and
 	// earlier ones still open. Also set when the commit was already reviewed.
 	Unresolved []review.Finding
+	// PrevScores are the last posted review's scores (nil without), for runs
+	// that had nothing new to review.
+	PrevScores *review.Scores
 	// Stale says the PR's head moved while the review ran (with Post): the
 	// review was of an outdated commit, so it was not posted, or (when
 	// the head moved after the comments went out) the approval was left
@@ -333,13 +339,14 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	if err != nil {
 		return nil, fmt.Errorf("read previous review state: %w", err)
 	}
-	if opts.Auto && state.ReviewedSHA == pr.HeadSHA && pr.HeadSHA != "" {
+	var prev review.State
+	_ = json.Unmarshal(state.State, &prev) // no state yet: no scores or findings
+	out.PrevScores = prev.Scores
+	scored := prev.Scores != nil && prev.ScoresSHA == pr.HeadSHA
+	if opts.Auto && state.ReviewedSHA == pr.HeadSHA && pr.HeadSHA != "" && (opts.MinScore == 0 || scored) {
 		out.SkipReason = "commit " + pr.HeadSHA + " was already reviewed"
 		// Running the job again must not turn a failed gate green.
-		var prev review.State
-		if json.Unmarshal(state.State, &prev) == nil {
-			out.Unresolved = review.UnresolvedBefore(prev.Findings, state.Comments)
-		}
+		out.Unresolved = review.UnresolvedBefore(prev.Findings, state.Comments)
 		return out, nil
 	}
 

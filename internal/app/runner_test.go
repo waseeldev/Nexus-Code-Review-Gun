@@ -668,6 +668,38 @@ func TestOpenFindingKeepsBlocking(t *testing.T) {
 	}
 }
 
+// With --min-score, a reviewed commit is skipped only when it has scores;
+// otherwise a failed score step could never be retried.
+func TestMinScoreReviewsUnscoredCommitAgain(t *testing.T) {
+	llmSrv, _ := fakeLLM(t, `{"files":[],"comments":[]}`) // its walkthrough gives no scores
+	gh := &fakeGitHub{head: "head1"}
+	ghSrv := httptest.NewServer(gh.handler(t))
+	defer ghSrv.Close()
+	r := newRunner(t, llmSrv.URL)
+	client := vcs.NewGitHub(ghSrv.URL, vcs.StaticToken("t"))
+	ref := vcs.Ref{Platform: vcs.GitHub, Host: "github.com", Repo: "o/r", Number: 7}
+	run := func(min int) *Outcome {
+		t.Helper()
+		out, err := r.Review(context.Background(), client, ref, Options{Auto: true, Post: true, MinScore: min})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run(80)
+	if out := run(0); out.SkipReason == "" {
+		t.Error("without --min-score the commit must be skipped")
+	}
+	if out := run(80); out.SkipReason != "" {
+		t.Errorf("an unscored commit must be reviewed again, skipped: %s", out.SkipReason)
+	}
+	st, _ := json.Marshal(review.State{Scores: &review.Scores{Quality: 60, Security: 90, Maintainability: 90}, ScoresSHA: "head1"})
+	gh.summary = vcs.SummaryMarker + "\n" + vcs.ReviewedSHATag("head1") + "\n" + vcs.StateTag(st)
+	if out := run(80); out.SkipReason == "" || out.PrevScores == nil || out.PrevScores.Quality != 60 {
+		t.Errorf("a scored commit is skipped with its scores: %q %+v", out.SkipReason, out.PrevScores)
+	}
+}
+
 // A commit that wasn't reviewed isn't recorded as reviewed: the next push
 // would otherwise look only at its own files.
 func TestTooLargeIsNotRecordedAsReviewed(t *testing.T) {

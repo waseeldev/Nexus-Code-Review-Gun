@@ -144,7 +144,7 @@ This repository publishes no binaries, so the Bitbucket example below still down
 
 **Bitbucket Pipelines**: see [`examples/bitbucket-pipelines.yml`](examples/bitbucket-pipelines.yml). The PR is detected from `BITBUCKET_PR_ID`, `BITBUCKET_WORKSPACE` and `BITBUCKET_REPO_SLUG`.
 
-`--auto` applies the repo's `auto_review` rules (drafts, title keywords, base branches). `--fail-on <severity>` (or `fail_on` in the config) exits with code 3 so you can gate merges. Findings from earlier reviews count until the code changes or (GitLab) their thread is resolved, so running the job again doesn't pass the gate. `--format sarif` produces output for code-scanning dashboards.
+`--auto` applies the repo's `auto_review` rules (drafts, title keywords, base branches). `--fail-on <severity>` (or `fail_on` in the config) exits with code 3 so you can gate merges. Findings from earlier reviews count until the code changes or (GitLab) their thread is resolved, so running the job again doesn't pass the gate. `--min-score 80` exits with code 3 when the Quality, Security or Maintainability score is below 80, and with code 1 when the change can't be scored (the review failed in part, or the change is too large). Dismissed findings still count towards the scores, so resolving a thread doesn't lift this gate. Runs skipped by `auto_review` (drafts, for example) pass it: set `auto_review.drafts: true` when you gate merges. `--format sarif` produces output for code-scanning dashboards.
 
 Tips for CI:
 - **Keep it advisory.** The GitLab example sets `allow_failure: true` so a provider outage never blocks a pipeline. Add `--fail-on critical` only when you want the review to gate merges.
@@ -171,7 +171,7 @@ The CLI is designed to be driven by other programs, such as a scheduler. Its fla
 | Per-repo admin settings | `CODEREVIEW_OVERRIDES` JSON: `profile`, `max_comments`, `min_severity`, `model`, `auto_review`, `drafts`, `instructions`, `diagram`, `labels`, `learnings`. They win over the repository's `.codereview.yaml`; CLI flags win over them |
 | Output | `--format json`: the full result (findings, summary, usage, `model` and the review `profile`; each finding has its `body`, `suggestion`, the verifier's `verdict` and `verdict_reason`, and with `--post` the `url` of its inline comment), plus `posted`, `rejected` and `pr_url`, and with `--approve` also `approval` and `approval_reason`; `"stale": true` and `current_head_sha` when a newer commit was pushed during the review (see [Pushes during a review](#pushes-during-a-review)); `{"skipped": true, "skip_reason": ...}` when skipped |
 | Logs | stderr |
-| Exit code | `0` success, `1` error, `3` a finding met `--fail-on` (or the config's `fail_on`) |
+| Exit code | `0` success, `1` error, `3` a finding met `--fail-on` (or the config's `fail_on`), or a score is below `--min-score` |
 
 The summary footer lists the `@bot` chat commands (`@bot review`, `@bot full review`, `@bot help`, `@bot <question>`) only with `review.commands: true` in the operator config. Set it when a webhook service answers them; the CLI runs once and can't. A repository's `.codereview.yaml` can't set it. Before 0.9 this was the `--commands` flag, which is removed.
 
@@ -425,7 +425,7 @@ Set it in `.codereview.yaml` or with `--profile`. The profile also sets the defa
 
 | Command | Purpose |
 |---|---|
-| `review [URL]` | Review one PR/MR. Flags: `--local`, `--dir`, `--base`, `--post`, `--full`, `--auto`, `--format text\|markdown\|json\|sarif`, `--output`, `--fail-on`, `--profile`, `--max-comments`, `--min-severity`, `--score-labels`, `--commit-status`, `--approve`, `--verify-model`, `--diagram`, `--labels`, `--diagram-only` |
+| `review [URL]` | Review one PR/MR. Flags: `--local`, `--dir`, `--base`, `--post`, `--full`, `--auto`, `--format text\|markdown\|json\|sarif`, `--output`, `--fail-on`, `--min-score`, `--profile`, `--max-comments`, `--min-severity`, `--score-labels`, `--commit-status`, `--approve`, `--verify-model`, `--diagram`, `--labels`, `--diagram-only` |
 | `ask URL "question"` | Answer a question about a PR (`--post` to reply on it) |
 | `models` | List providers, profiles and the active chain |
 | `ping` | Test each model in the chain |

@@ -77,6 +77,37 @@ func TestCommandsIgnoreTrackedConfig(t *testing.T) {
 	}
 }
 
+func TestMinScoreExit(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	good, low := &review.Scores{Quality: 80, Security: 95, Maintainability: 88}, &review.Scores{Quality: 95, Security: 79, Maintainability: 88}
+	ran := []string{"a.go"}
+	for name, c := range map[string]struct {
+		out  app.Outcome
+		min  int
+		want string // "" passes, "3" blocks, "error" can't decide
+	}{
+		"exactly the minimum":             {app.Outcome{Result: &review.Result{Reviewed: ran, Scores: good}}, 80, ""},
+		"one score below":                 {app.Outcome{Result: &review.Result{Reviewed: ran, Scores: low}}, 80, "3"},
+		"gate off":                        {app.Outcome{Result: &review.Result{Reviewed: ran, Scores: low}}, 0, ""},
+		"no scores, old ones don't count": {app.Outcome{Result: &review.Result{Reviewed: ran}, PrevScores: good}, 80, "error"},
+		"too large":                       {app.Outcome{Result: &review.Result{TooLarge: true}}, 80, "error"},
+		"partly reviewed":                 {app.Outcome{Result: &review.Result{Reviewed: ran, Scores: good, Incomplete: true}}, 80, "error"},
+		"same commit again":               {app.Outcome{SkipReason: "already reviewed", PrevScores: low}, 80, "3"},
+		"nothing new, last score low":     {app.Outcome{Result: &review.Result{}, PrevScores: low}, 80, "3"},
+		"nothing to review":               {app.Outcome{Result: &review.Result{}}, 80, ""},
+	} {
+		got := ""
+		if err := minScoreExit(&c.out, c.min, log); err == exitCode(3) {
+			got = "3"
+		} else if err != nil {
+			got = "error"
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestFailOnExit(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	open := []review.Finding{{Severity: review.Major}}

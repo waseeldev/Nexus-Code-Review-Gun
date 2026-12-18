@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0 (2026-12-17)
+
+
+### Features
+
+* **review:** `--min-score` fails the run when the Quality, Security or Maintainability score is below a minimum
+
 ## [0.14.0](https://github.com/waseeldev/Nexus-Code-Review-Gun/releases/tag/v0.14.0) (2026-12-17)
 
 First versioned release of this repository, based on divmora/code-review-bot 0.13.0.
