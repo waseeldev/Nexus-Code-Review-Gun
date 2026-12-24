@@ -1,6 +1,7 @@
 # Add to .gitlab-ci.yml. Reviews merge requests on every push.
 # CI/CD variables (masked): GITLAB_TOKEN (bot or project access token with
-# `api` scope; CI_JOB_TOKEN cannot post notes) and the model provider key.
+# `api` scope, and the Developer role to close threads; CI_JOB_TOKEN cannot post
+# notes) and the model provider key.
 ai-code-review:
   stage: test
   image:

@@ -852,7 +852,7 @@ func (cf *crossFile) block(paths []string, skip map[string]bool, maxTokens int) 
 			var part strings.Builder
 			var added []snippet
 			for _, sn := range sc.snips {
-				if skip[sn.path] && !sc.sym.old && !(sn.definition && cf.long[sn.path]) {
+				if skip[sn.path] && !sc.sym.old && (!sn.definition || !cf.long[sn.path]) {
 					continue
 				}
 				added = append(added, sn)

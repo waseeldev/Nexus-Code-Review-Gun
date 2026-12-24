@@ -21,6 +21,8 @@ It is based on [divmora/code-review-bot](https://github.com/divmora/code-review-
 - **Labels** (optional, `labels.mode: suggest|apply` in `.codereview.yaml`, or `--labels`): picks the project's own labels for the change (type, area, bug kind) from those `labels.allow` matches, with a reason each, in a *Suggested labels* line of the walkthrough; `apply` also sets them. It never creates a label, keeps at most one per scope (`type::…`), never touches a label or scope a person set, and removes only labels it added itself that no longer fit. `labels.suggest_only` labels are shown but never set. A re-run on the same commit keeps the same labels; Bitbucket (no PR labels) gets suggestions from the exact names in the patterns. The result JSON has `labels` (`suggested`, `applied`, `removed`, `skipped`) and `labels_usage`.
 - **A flow diagram** (optional, `diagram: auto|always` in `.codereview.yaml`, or `--diagram`): a Mermaid sequence diagram of the flow the change adds or alters, in a collapsed *Changed flow* section of the walkthrough. Participants are files and symbols from the diff (or named externals; anything else is marked *inferred*), changed steps are highlighted and steps with findings point to them. The model returns the flow as data and the bot writes the Mermaid, so it always parses and can't carry links or markup. `auto` draws only when the change spans several layers; an incremental review keeps the diagram unless its files changed. `codereview review --diagram-only --post` draws it for the current head from the last review without reviewing again. Its tokens are reported as `diagram_usage`.
 - **Incremental reviews**: after a new push only files changed since the last reviewed commit go to the model. Comments already on the PR are recognised and never posted twice.
+- **Follow-up on its own comments**: the bot checks a developer's reply against the code and answers in the thread (see [Replies to findings](#replies-to-findings)), and closes the threads of problems a later push fixed (see [Fixed findings](#fixed-findings)).
+- **Deleted code too**: it reports what a removal breaks, such as a caller left behind (see [Deleted code](#deleted-code)).
 - **Ask**: `codereview ask <PR_URL> "question"` answers questions about a PR using its diff.
 
 ## Guardrails
@@ -69,6 +71,8 @@ docker run --rm -v "$PWD:/workspace" -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY \
   ghcr.io/waseeldev/nexus-code-review-gun:0.14.0 review --local
 ```
 <!-- x-release-please-end -->
+
+The newest published image and tag is 0.14.0. This README describes the `main` branch: `--min-score`, checking replies, closing fixed threads and everything else above 0.14.0 in the [changelog](CHANGELOG.md) is not in that image. Until the next release, build from source as above (or `docker build -t codereview .`).
 
 ## How it works
 
@@ -119,7 +123,7 @@ models:
 | LiteLLM proxy | `litellm` | `LITELLM_API_KEY`, `LITELLM_BASE_URL` | `json_object` |
 | Anything OpenAI-compatible (vLLM, LM Studio, TGI, ...) | `openai-compatible` | `base_url`, optional key | schema prompt (set `structured_output` to upgrade) |
 
-Every response is also parsed leniently (fenced or prose-wrapped JSON), so weaker models still work. `codereview models` prints the active chain; `codereview ping` tests every model in it.
+Every response is also parsed leniently (fenced or prose-wrapped JSON, and fields that Claude puts inside the text of another field), so weaker models still work. `codereview models` prints the active chain; `codereview ping` tests every model in it.
 
 **Which model reviews best?** `codereview eval --models <a>,<b>` runs the review pipeline (nothing is posted) over a bundled benchmark of diffs with known bugs and clean diffs, and reports recall, precision, false positives, tokens, latency and structured-output failures per model. Add cases from your own repositories with `--cases DIR`, and run it before and after a prompt or model change. Results and the case format are in [docs/tested-models.md](docs/tested-models.md).
 
@@ -142,11 +146,11 @@ Every response is also parsed leniently (fenced or prose-wrapped JSON), so weake
 
 This repository publishes no binaries, so the Bitbucket example below still downloads the original `divmora/code-review-bot`.
 
-**GitLab CI**: see [`examples/gitlab-ci.yml`](examples/gitlab-ci.yml). The MR is detected from `CI_*` variables; set `GITLAB_TOKEN` (`api` scope) and your provider key as masked variables.
+**GitLab CI**: see [`examples/gitlab-ci.yml`](examples/gitlab-ci.yml). The MR is detected from `CI_*` variables; set `GITLAB_TOKEN` (`api` scope; a project access token with the Developer role, so that the bot can close threads) and your provider key as masked variables.
 
 **Bitbucket Pipelines**: see [`examples/bitbucket-pipelines.yml`](examples/bitbucket-pipelines.yml). The PR is detected from `BITBUCKET_PR_ID`, `BITBUCKET_WORKSPACE` and `BITBUCKET_REPO_SLUG`.
 
-`--auto` applies the repo's `auto_review` rules (drafts, title keywords, base branches). `--fail-on <severity>` (or `fail_on` in the config) exits with code 3 so you can gate merges. Findings from earlier reviews count until the code changes or (GitLab) their thread is resolved, so running the job again doesn't pass the gate. `--min-score 80` exits with code 3 when the Quality, Security or Maintainability score is below 80, and with code 1 when the change can't be scored (the review failed in part, or the change is too large). Dismissed findings still count towards the scores, so resolving a thread doesn't lift this gate. Runs skipped by `auto_review` (drafts, for example) pass it: set `auto_review.drafts: true` when you gate merges. `--format sarif` produces output for code-scanning dashboards.
+`--auto` applies the repo's `auto_review` rules (drafts, title keywords, base branches). `--fail-on <severity>` (or `fail_on` in the config) exits with code 3 so you can gate merges. Findings from earlier reviews count until the code changes, a reply shows they are wrong or (GitLab) a person resolves their thread, so just running the job again doesn't pass the gate. `--min-score 80` exits with code 3 when the Quality, Security or Maintainability score is below 80, and with code 1 when the change can't be scored (the review failed in part, or the change is too large). Dismissed findings still count towards the scores, so resolving a thread doesn't lift this gate. Runs skipped by `auto_review` (drafts, for example) pass it: set `auto_review.drafts: true` when you gate merges. `--format sarif` produces output for code-scanning dashboards.
 
 Tips for CI:
 - **Keep it advisory.** The GitLab example sets `allow_failure: true` so a provider outage never blocks a pipeline. Add `--fail-on critical` only when you want the review to gate merges.
@@ -225,8 +229,8 @@ Reviewing the same commit again gives the same scores. The summary shows what mo
 Answer a comment in its thread when it is wrong, and say why ("`stepOnce` returns early for nil"). The next review checks the reply against the code: the finding's file, the diff, and the places where the repository has the names the reply uses. That is one call to the verifier's model per file with replies, for at most 10 findings.
 
 - The finding is dropped only when the model is at least 80% sure and quotes a line of code that proves the reply right. It then stops counting towards the scores, `--fail-on` and approvals.
-- A reply without a reason ("done", "will fix later"), a wrong one, or one the code can't confirm changes nothing.
-- A reply never clears a major or critical security finding, nor, with `verify_can_drop: minor`, any major finding.
+- A reply without a reason ("will fix later"), a wrong one, or one the code can't confirm changes nothing. Replies of one or two words ("done") are not checked or answered.
+- A reply never clears a major or critical security finding, nor, with `verify_can_drop: minor`, any other major or critical one.
 - With `--post` the bot answers in the thread, once per new reply: it closes the thread when the finding is dropped, or says why the finding stays. The summary lists the answers too; the JSON result has them in `reply_checks`.
 
 No push is needed: run the job again. With `--auto --post`, a commit that was already reviewed is only looked at again for new replies: the code isn't reviewed a second time, and the summary, scores and status change only when a finding is dropped. A reply doesn't start the job by itself, since the bot has no server. Replies by the account whose token the bot uses are taken for the bot's own, so give the bot its own account or a project token. Turned off together with `review.verify: false`.
@@ -367,7 +371,7 @@ Files up to `review.full_file_max_lines` (800) are sent whole, except for blocks
 Many bugs live in files the PR doesn't touch: a changed signature or return value whose callers weren't updated, or a call into code whose contract the change gets wrong. So the reviewer and the verifier also get related code from other files, within the token budget:
 
 - **callers**: call sites (with their surrounding function) of the functions, methods and types the change defines or edits, up to `review.cross_file.max_call_sites` (3) each, from different files first and non-test code first;
-- **definitions**: the functions the added lines call that are defined elsewhere, with their doc comment and body;
+- **definitions**: the functions the added lines call that are defined elsewhere (or in the same file, when it is too long to be sent whole), with their doc comment and body;
 - **leftovers**: when the change replaces a call or a quoted text, or deletes a file, up to 4 places that still have the old one, so a place that was missed can be reported on the changed line. A name or text found in more than 20 places is left out.
 
 Symbols are found with patterns for Go, Python, JavaScript/TypeScript, Java, Kotlin, C#, Rust, Ruby and PHP and looked up with `git grep`, so this needs a git checkout that has the PR's head commit: `review --local` uses the repository, and other reviews use the working directory when it has that commit (or else the base commit, leaving out files the PR changes). GitLab CI and Bitbucket Pipelines jobs run in such a checkout. The GitHub Action installs the CLI without a checkout; to get cross-file context there, add `actions/checkout` with `ref: ${{ github.event.pull_request.head.sha }}` before it, and give the action its config through `config:` or `CODEREVIEW_CONFIG_YAML`, never a `codereview.yaml` in the checkout. Without a checkout the review runs as before, and the JSON result's `cross_file.note` says why.

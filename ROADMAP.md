@@ -7,8 +7,6 @@ Active, assigned work belongs in GitHub Issues instead.
 
 - [ ] **Answer in review threads from CI**: run `ask` from a GitHub Actions `issue_comment` /
   `pull_request_review_comment` trigger.
-- [ ] **Resolve fixed comments**: on new pushes, check earlier findings against the new code and
-  resolve threads whose issue is fixed.
 
 ## Review quality
 
