@@ -18,6 +18,19 @@
 
 * **llm:** read Claude answers right in which a field ended with the wrong tag; the summary then showed raw tool text and lost its file groups
 
+## [0.16.0](https://github.com/waseeldev/Nexus-Code-Review-Gun/compare/v0.15.0...v0.16.0) (2026-12-24)
+
+
+### Features
+
+* fairer reviews, reply checks and closing fixed threads ([9d85008](https://github.com/waseeldev/Nexus-Code-Review-Gun/commit/9d850080ee1aa8997ef6c4eec093e9cd63143d4bf234e68ceee4e54420e6ec8a))
+* initial release of AI code review bot ([f0e88bb](https://github.com/waseeldev/Nexus-Code-Review-Gun/commit/f0e88bb1673ea30e82ce6b5ed129d47707a35a834f05735ea034c58cd1d0e869))
+
+
+### Bug Fixes
+
+* simplify tracked-config check to satisfy the linter ([8764a19](https://github.com/waseeldev/Nexus-Code-Review-Gun/commit/8764a19d5eccb8d309cae17e5a17a23832eea70e0f1b818919dada60b548ab1a))
+
 ## 0.15.0 (2026-12-17)
 
 
