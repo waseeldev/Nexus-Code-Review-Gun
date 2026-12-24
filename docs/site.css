@@ -141,8 +141,6 @@ ul.check li { display: flex; gap: 10px; color: var(--muted); font-size: 15px; }
 ul.check li svg { color: var(--accent-2); margin-top: 3px; }
 ul.check b { color: var(--text); font-weight: 600; }
 
-.console { display: flex; gap: 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--panel)), var(--panel)); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; }
-.console p { color: var(--muted); margin: 6px 0 0; max-width: 640px; }
 /* how it works */
 ol.flow { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; counter-reset: step; }
 @media (max-width: 920px) { ol.flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

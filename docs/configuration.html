@@ -59,7 +59,7 @@
       <tbody>
         <tr><td>Where</td><td>Wherever the bot runs (see <a href="#lookup">lookup order</a>)</td><td>Committed to the repository, read from the PR's <b>base</b> commit, so a PR can't change its own rules</td></tr>
         <tr><td>Holds</td><td>Models and keys, code hosts, <a href="#engine">engine settings</a>, approvals, the command footer, and <code>review.defaults</code>: the review settings every repository starts from</td><td><a href="#repo">Review settings</a> only</td></tr>
-        <tr><td>Set by</td><td>Whoever runs the bot: you, a CI job, or Divmora Code Review Console</td><td>The repository's maintainers</td></tr>
+        <tr><td>Set by</td><td>Whoever runs the bot: you, a CI job, or another program</td><td>The repository's maintainers</td></tr>
       </tbody>
     </table></div>
     <p class="hint"><code>${VAR}</code> in either file is replaced with the environment variable <code>VAR</code>. Keep keys and tokens in the environment, never in a file.</p>
@@ -69,7 +69,7 @@
     <ol class="steps">
       <li><code>--config &lt;path&gt;</code></li>
       <li><code>$CODEREVIEW_CONFIG</code>: a path</li>
-      <li><code>$CODEREVIEW_CONFIG_YAML</code>: the YAML itself. The console passes each job's config this way; in CI it can live in one protected variable.</li>
+      <li><code>$CODEREVIEW_CONFIG_YAML</code>: the YAML itself. Another program can pass each job's config this way; in CI it can live in one protected variable.</li>
       <li><code>./codereview.yaml</code> or <code>./codereview.yml</code> in the working directory, for local use. Ignored, with a warning, in CI and when <code>review</code> (without <code>--local</code>) or <code>ask</code> finds it committed to the git checkout (an untracked or git-ignored file is used): pass <code>--config</code>, or set <code>CODEREVIEW_ALLOW_CWD_CONFIG=true</code> if you trust the directory.</li>
     </ol>
     <p class="hint">The environment variable comes before the file in the working directory: in GitLab CI and Bitbucket Pipelines that directory is the PR's checkout, and a <code>codereview.yaml</code> added by a PR must not replace the operator's config. Run <code>codereview config validate</code> to see which source was used and whether it is valid.</p>
@@ -80,7 +80,7 @@
       <li>built-in defaults</li>
       <li><code>review.defaults</code> in the operator config</li>
       <li>the repository's <code>.codereview.yaml</code></li>
-      <li><code>CODEREVIEW_OVERRIDES</code> (per-repository settings from the console)</li>
+      <li><code>CODEREVIEW_OVERRIDES</code> (per-repository settings from the program that runs the bot)</li>
       <li>CLI flags, including turning things off: <code>--approve=false</code>, <code>--score-labels=false</code>, <code>--fail-on none</code></li>
     </ol>
     <p>The operator keeps control of a few things:</p>
@@ -155,7 +155,7 @@
         <tr><td><code>approve.min_score</code></td><td><code>0</code></td><td>Also need every score at least this high (1–100); <code>0</code> ignores scores.</td></tr>
         <tr><td><code>approve.min_security_score</code></td><td><code>50</code></td><td>Also need the Security score at least this high, even when no finding blocks; <code>0</code> turns it off.</td></tr>
         <tr><td><code>approve.withdraw</code></td><td><code>true</code></td><td>Withdraw the bot's earlier approval when a later review doesn't pass.</td></tr>
-        <tr><td><code>commands</code></td><td><code>false</code></td><td>List the <code>@bot</code> chat commands in the summary footer. Only when a webhook service (the console) answers them.</td></tr>
+        <tr><td><code>commands</code></td><td><code>false</code></td><td>List the <code>@bot</code> chat commands in the summary footer. Only when a webhook service answers them.</td></tr>
         <tr><td><code>defaults</code></td><td></td><td>Any <a href="#repo">review setting</a>: the starting point for every repository.</td></tr>
       </tbody>
     </table></div>
@@ -200,7 +200,7 @@
     </table></div>
 
     <h2 id="overrides"><code>CODEREVIEW_OVERRIDES</code></h2>
-    <p>Per-repository settings as JSON, set by Divmora Code Review Console. They win over the repository's file; CLI flags win over them. Unknown keys are rejected.</p>
+    <p>Per-repository settings as JSON, for a program that runs the bot. They win over the repository's file; CLI flags win over them. Unknown keys are rejected.</p>
     <div class="codeblock"><div class="ttl">CODEREVIEW_OVERRIDES</div><pre>{"profile": "assertive", "max_comments": 30, "min_severity": "minor",
  "model": "claude", "auto_review": true, "drafts": false,
  "instructions": "added to the repository's",
@@ -230,7 +230,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Nexus Code Review Gun · original work by <a href="https://divmora.com">DIVMORA Technologies</a> · Apache License 2.0</span>
+    <span>Nexus Code Review Gun by <a href="https://nexus.iflame.top">Nexus Technologies</a> · Apache License 2.0</span>
     <span><a href="./">Home</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun">GitHub</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/releases">Releases</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/blob/main/SECURITY.md">Security</a></span>
   </div>
 </footer>
