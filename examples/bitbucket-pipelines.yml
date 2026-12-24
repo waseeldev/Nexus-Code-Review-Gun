@@ -1,8 +1,8 @@
-# bitbucket-pipelines.yml: review every pull request with code-review-bot.
+# bitbucket-pipelines.yml: review every pull request with Nexus Code Review Gun.
 # Repository variables (secured): BITBUCKET_TOKEN (a repository access token
 # with Pull requests: Write and Repositories: Read) and your model's key,
 # e.g. OPENAI_API_KEY or ANTHROPIC_API_KEY.
-image: atlassian/default-image:4
+image: golang:1.27
 
 pipelines:
   pull-requests:
@@ -10,12 +10,11 @@ pipelines:
       - step:
           name: AI code review
           script:
-            - VERSION=0.13.0 # x-release-please-version
-            - curl -fsSL -o crb.tgz "https://github.com/divmora/code-review-bot/releases/download/v${VERSION}/code-review-bot_${VERSION}_linux_amd64.tar.gz"
-            - tar -xzf crb.tgz codereview && rm crb.tgz
+            - git clone --quiet --depth 1 --branch v0.16.0 https://github.com/waseeldev/Nexus-Code-Review-Gun.git /tmp/codereview
+            - (cd /tmp/codereview && go install ./cmd/codereview)
             # The PR, workspace and repository come from BITBUCKET_PR_ID,
             # BITBUCKET_WORKSPACE and BITBUCKET_REPO_SLUG.
             - export CODEREVIEW_MODEL="openai:<model>"   # or anthropic:..., gemini:..., bedrock:...
-            - ./codereview review --auto --post --commit-status --format markdown --output review.md
+            - codereview review --auto --post --commit-status --format markdown --output review.md
           artifacts:
             - review.md

@@ -81,7 +81,8 @@ databases belong in the console. Don't add a long-running server here.
 - Go 1.27, stdlib first (only deps: AWS SDK v2 for Bedrock, yaml.v3). `log/slog` everywhere.
 - Wrap errors with context. Propagate `context.Context`.
 - `make test` runs everything with `-race`; tests must not need network or credentials.
-- Version lives in `internal/version` as `0.0.0-dev`, injected by GoReleaser.
+- Version lives in `internal/version` (the last release); GoReleaser and the image build set it from the tag.
+  Releasing: see CONTRIBUTING.md.
 - Conventional Commits for commits and PR titles.
 - Prompt or engine changes that affect findings: run `codereview eval` before and after and put
   both summaries in the PR (see docs/tested-models.md).

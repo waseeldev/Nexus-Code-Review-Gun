@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   validate:
-    uses: divmora/.github/.github/workflows/semantic-pr.yml@main
+    uses: divmora/.github/.github/workflows/semantic-pr.yml@07ec25ece224e31f7183d009d92709b51ed5ad36 # main, 2026-12-24

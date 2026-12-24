@@ -5,7 +5,7 @@
 ai-code-review:
   stage: test
   image:
-    name: ghcr.io/waseeldev/nexus-code-review-gun:0.16.0 # x-release-please-version
+    name: ghcr.io/waseeldev/nexus-code-review-gun:0.16.0
     entrypoint: [""]   # the image entrypoint is the binary; GitLab needs a shell
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -18,4 +18,4 @@ ai-code-review:
   artifacts:
     when: always
     paths: [review.md]
-  allow_failure: true
+  allow_failure: true   # to block merging instead: see "Block merging on the result" in the README

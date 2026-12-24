@@ -3,6 +3,8 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![CI/CD](https://github.com/waseeldev/Nexus-Code-Review-Gun/actions/workflows/ci.yml/badge.svg)](https://github.com/waseeldev/Nexus-Code-Review-Gun/actions)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/waseeldev/Nexus-Code-Review-Gun)](go.mod)
+[![CodeQL](https://github.com/waseeldev/Nexus-Code-Review-Gun/actions/workflows/codeql.yml/badge.svg)](https://github.com/waseeldev/Nexus-Code-Review-Gun/actions/workflows/codeql.yml)
+[![Latest release](https://img.shields.io/github/v/release/waseeldev/Nexus-Code-Review-Gun)](https://github.com/waseeldev/Nexus-Code-Review-Gun/releases/latest)
 [![Security Policy](https://img.shields.io/badge/Security-Policy-green.svg)](SECURITY.md)
 
 AI code review for **GitHub**, **GitLab** and **Bitbucket Cloud** that works with **any LLM provider**: OpenAI, Anthropic, Google Gemini, AWS Bedrock, Azure OpenAI, Ollama, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, LiteLLM or any OpenAI-compatible server. Switching provider is a one-line config change.
@@ -11,6 +13,13 @@ Each run reviews **one** pull/merge request, or your local changes:
 
 - **CI/CD**: a GitHub Action, GitLab CI job or Bitbucket Pipelines step reviews every push to a PR. There's no server to host.
 - **CLI**: review a PR/MR by URL, or your uncommitted changes before you push.
+
+**Contents**
+
+- Start: [Quick start](#quick-start-cli) · [Providers](#switching-providers) · [Run in CI](#run-in-ci) · [Block merging](#block-merging-on-the-result) · [Troubleshooting](#troubleshooting)
+- What it does: [What a review contains](#what-a-review-contains) · [Guardrails](#guardrails) · [How it works](#how-it-works) · [Scores](#scores-and-verification) · [Replies](#replies-to-findings) · [Fixed findings](#fixed-findings) · [Approvals](#approving-pull-requests) · [Repeat runs](#new-commits-and-repeat-runs) · [Description and title](#pr-description-and-title)
+- Teach it your rules: [Guidelines](#repository-guidelines-agentsmd) · [Learnings](#team-learnings) · [Cross-file context](#cross-file-context) · [Per-repository config](#per-repository-config)
+- Reference: [Configuration files](#configuration-files-and-precedence) · [Environment variables](#environment-variables) · [CLI](#cli-reference) · [Use from another program](#use-from-another-program) · [Bitbucket](#bitbucket-cloud) · [Security](SECURITY.md)
 
 ## What a review contains
 
@@ -59,7 +68,6 @@ Nothing is written to a PR unless you pass `--post`.
 
 Or use the Docker image, whose entrypoint is the `codereview` binary:
 
-<!-- x-release-please-start-version -->
 ```bash
 docker run --rm -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY -e GITHUB_TOKEN \
   ghcr.io/waseeldev/nexus-code-review-gun:0.16.0 review https://github.com/org/repo/pull/123
@@ -68,7 +76,6 @@ docker run --rm -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY -e GITHUB_TOKEN \
 docker run --rm -v "$PWD:/workspace" -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY \
   ghcr.io/waseeldev/nexus-code-review-gun:0.16.0 review --local
 ```
-<!-- x-release-please-end -->
 
 ## How it works
 
@@ -129,7 +136,6 @@ Every response is also parsed leniently (fenced or prose-wrapped JSON, and field
 
 **GitHub Actions**: see [`examples/github-workflow.yml`](examples/github-workflow.yml).
 
-<!-- x-release-please-start-version -->
 ```yaml
 - uses: waseeldev/Nexus-Code-Review-Gun@v0.16.0
   with:
@@ -138,9 +144,6 @@ Every response is also parsed leniently (fenced or prose-wrapped JSON, and field
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
-<!-- x-release-please-end -->
-
-This repository publishes no binaries, so the Bitbucket example below still downloads the original `divmora/code-review-bot`.
 
 **GitLab CI**: see [`examples/gitlab-ci.yml`](examples/gitlab-ci.yml). The MR is detected from `CI_*` variables; set `GITLAB_TOKEN` (`api` scope; a project access token with the Developer role, so that the bot can close threads) and your provider key as masked variables.
 
@@ -148,7 +151,38 @@ This repository publishes no binaries, so the Bitbucket example below still down
 
 `--auto` applies the repo's `auto_review` rules (drafts, title keywords, base branches). `--fail-on <severity>` (or `fail_on` in the config) exits with code 3 so you can gate merges. Findings from earlier reviews count until the code changes, a reply shows they are wrong or (GitLab) a person resolves their thread, so just running the job again doesn't pass the gate. `--min-score 80` exits with code 3 when the Quality, Security or Maintainability score is below 80, and with code 1 when the change can't be scored (the review failed in part, or the change is too large). Dismissed findings still count towards the scores, so resolving a thread doesn't lift this gate. Runs skipped by `auto_review` (drafts, for example) pass it: set `auto_review.drafts: true` when you gate merges. `--format sarif` produces output for code-scanning dashboards.
 
-Tips for CI:
+### Block merging on the result
+
+By default a review only advises. To stop a merge when a score is below 80 or a critical problem is open, let the job fail. A complete GitLab job:
+
+```yaml
+ai-code-review:
+  stage: test
+  image:
+    name: ghcr.io/waseeldev/nexus-code-review-gun:0.16.0
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    CODEREVIEW_MODEL: "anthropic:claude-sonnet-5-5"
+    # GITLAB_TOKEN and ANTHROPIC_API_KEY: masked CI/CD variables
+  script:
+    - codereview review --auto --post --min-score 80 --fail-on critical --format markdown --output review.md
+  artifacts:
+    when: always
+    paths: [review.md]
+  allow_failure: false
+```
+
+Then make the code host insist on it, or people can merge anyway:
+
+- **GitLab**: Settings → Merge requests → tick *Pipelines must succeed*.
+- **GitHub**: Settings → Branches (or Rules) → require the review's status check. The action has `fail-on`; for `--min-score`, run the CLI in a step of your own.
+
+When the job fails, fix the finding and push, or [reply to it](#replies-to-findings) when it is wrong and run the job again.
+
+### Tips for CI
+
 - **Keep it advisory.** The GitLab example sets `allow_failure: true` so a provider outage never blocks a pipeline. Add `--fail-on critical` only when you want the review to gate merges.
 - **Drafts are skipped** with `--auto` unless `auto_review.drafts: true`. So are closed PRs and commits that were already reviewed.
 - **Self-managed GitLab** is detected from `CI_SERVER_URL` (or `GITLAB_URL`). `GITLAB_TOKEN` is sent only to that host (or gitlab.com when neither is set), and `GITHUB_TOKEN` only to `GITHUB_API_URL` (`https://<host>/api/v3` for GitHub Enterprise Server; set inside GitHub Actions): a PR URL on any other host is refused rather than handed the token, and the code host clients refuse redirects to another host. If it uses a private CA, add the CA to the image or point `SSL_CERT_FILE` at it. As a last resort, set `skip_tls_verify` for that instance in `codereview.yaml`:
@@ -416,6 +450,20 @@ The operator keeps control of a few things:
 
 Every key, with its default and the file it belongs in, is in the configuration reference, [docs/configuration.html](docs/configuration.html) (open it in a browser from your clone).
 
+### Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `CODEREVIEW_MODEL`, `CODEREVIEW_FALLBACK` | the model and its fallbacks; they win over the config file |
+| `CODEREVIEW_CONFIG`, `CODEREVIEW_CONFIG_YAML` | the operator config: a path, or the YAML itself |
+| `CODEREVIEW_OVERRIDES` | settings for one repository, as JSON (see [Use from another program](#use-from-another-program)) |
+| `CODEREVIEW_STATE_KEY` | a long random secret, the same on every run: the bot signs what it posts (see [Guardrails](#guardrails)) |
+| `CODEREVIEW_ALLOW_CWD_CONFIG` | `true`: trust a `codereview.yaml` in the working directory, also in CI |
+| `GITHUB_TOKEN`, `GITHUB_API_URL` | GitHub token, and the API address for GitHub Enterprise Server |
+| `GITLAB_TOKEN`, `GITLAB_URL` | GitLab token, and your own GitLab's address (in GitLab CI, `CI_SERVER_URL` is used) |
+| `BITBUCKET_TOKEN`, or `BITBUCKET_EMAIL` and `BITBUCKET_API_TOKEN` | Bitbucket Cloud access |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`… | the provider's key (see [Switching providers](#switching-providers)) |
+
 ## Per-repository config
 
 Commit [`.codereview.yaml`](examples/.codereview.yaml) to the default branch (for Frappe and ERPNext apps, start from [`frappe.codereview.yaml`](examples/frappe.codereview.yaml)):
@@ -465,13 +513,36 @@ Set it in `.codereview.yaml` or with `--profile`. The profile also sets the defa
 
 Common flags: `--config`, `--model`, `--verbose`.
 
+## Troubleshooting
+
+`codereview config validate` checks the config and `codereview ping` checks the model and its key, both without a pull request. `--verbose` logs more.
+
+| What you see | What to do |
+|---|---|
+| `API key missing: set …` | The variable isn't set where the bot runs. In GitLab, a *protected* variable exists only on protected branches, so merge requests don't get it: untick *Protect variable*. |
+| `HTTP 401` | The key or token is wrong, expired, or belongs to another provider. |
+| `HTTP 402` (OpenRouter) | Not enough credit for the largest answer the request allows. Add credit, or set a lower `max_tokens` for the model. |
+| `HTTP 429` | The provider's rate limit. The bot tries again by itself; if that isn't enough, lower `review.concurrency` or add a `fallback` model. |
+| `no GitLab config for host …`, `… isn't the configured GitHub` | The token is sent only to a host you name: set `GITLAB_URL` or `GITHUB_API_URL`. |
+| `changes 163 reviewable files, above the limit of 150` | Split the change, leave folders out with `path_filters`, or raise `review.max_files` in the operator config. |
+| `review skipped` in the log | The `reason` next to it says why. With `--auto`, drafts, closed PRs, other base branches and commits already reviewed are skipped; run without `--auto` to review one anyway. |
+| Nothing is posted | `--post` is missing, or a newer commit was pushed during the review and gets its own. |
+| Nothing found in other files | The JSON result's `cross_file.note` says why, often a missing checkout (see [Cross-file context](#cross-file-context)). |
+| Fixed threads stay open | The token may not close threads: on GitLab it needs the Developer role. |
+| Old findings are posted again | The token now belongs to another user. Set `CODEREVIEW_STATE_KEY` before the next change. |
+| `ignoring operator config in working directory` | A `codereview.yaml` that a PR could have changed isn't trusted: pass it with `--config`. |
+| Exit code `3` | The gate worked: a finding met `--fail-on`, or a score is below `--min-score`. |
+| Exit code `1` with `--min-score: …` | Part of the change could not be reviewed or scored. The log says why; run the job again. |
+
 ## Development
 
 ```bash
 make build    # bin/codereview
-make test     # go test -race ./...
+make test     # go test -race ./... (needs a C compiler; without one: go test ./...)
 make lint
 ```
+
+Every push to `main` and every pull request runs the linter, the tests, a race test, a check for known vulnerabilities and CodeQL. Pushing a `v*` tag publishes the image, the release page and binaries for Linux, macOS and Windows (from the first release after 0.16.0); the steps are in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release).
 
 Architecture and contributor notes are in [AGENTS.md](AGENTS.md); planned work is in [ROADMAP.md](ROADMAP.md).
 

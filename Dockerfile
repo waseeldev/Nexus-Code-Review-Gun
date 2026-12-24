@@ -19,7 +19,7 @@ ARG VERSION=0.0.0-dev
 LABEL org.opencontainers.image.title="code-review-bot" \
       org.opencontainers.image.description="AI code review for GitHub and GitLab with any LLM provider" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.source="https://github.com/divmora/code-review-bot" \
+      org.opencontainers.image.source="https://github.com/waseeldev/Nexus-Code-Review-Gun" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="DIVMORA Technologies"
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \

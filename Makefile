@@ -1,7 +1,7 @@
 .PHONY: build clean test test-coverage fmt lint docker-build run
 
 BINARY  ?= codereview
-IMAGE   ?= ghcr.io/divmora/code-review-bot
+IMAGE   ?= ghcr.io/waseeldev/nexus-code-review-gun
 VERSION ?= 0.0.0-dev
 LDFLAGS := -s -w -X github.com/divmora/code-review-bot/internal/version.Version=$(VERSION)
 

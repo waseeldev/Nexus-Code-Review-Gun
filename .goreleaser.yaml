@@ -85,9 +85,6 @@ changelog:
       order: 999
 
 release:
-  github:
-    owner: divmora
-    name: code-review-bot
   draft: false
   prerelease: auto
   mode: replace

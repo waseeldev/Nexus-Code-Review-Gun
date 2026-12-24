@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configuration reference — Code Review Bot</title>
-<meta name="description" content="Every Code Review Bot setting: the operator codereview.yaml, the repository .codereview.yaml, CODEREVIEW_OVERRIDES, environment variables, defaults and precedence.">
-<meta property="og:title" content="Code Review Bot configuration reference">
+<title>Configuration reference — Nexus Code Review Gun</title>
+<meta name="description" content="Every Nexus Code Review Gun setting: the operator codereview.yaml, the repository .codereview.yaml, CODEREVIEW_OVERRIDES, environment variables, defaults and precedence.">
+<meta property="og:title" content="Nexus Code Review Gun configuration reference">
 <meta property="og:description" content="Every setting, its default, the file it belongs in, and which one wins.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://divmora.github.io/code-review-bot/configuration.html">
+<meta property="og:url" content="https://waseeldev.github.io/Nexus-Code-Review-Gun/configuration.html">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -23,13 +23,13 @@
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="./"><span class="logo"><svg class="i"><use href="#i-code"/></svg></span>Code Review Bot</a>
+    <a class="brand" href="./"><span class="logo"><svg class="i"><use href="#i-code"/></svg></span>Nexus Code Review Gun</a>
     <nav>
       <a href="./#features" class="hide-sm">Features</a>
       <a href="./#ci" class="hide-sm">CI/CD</a>
       <a href="./#cli" class="hide-sm">CLI</a>
       <a href="configuration.html" aria-current="page">Configuration</a>
-      <a href="https://github.com/divmora/code-review-bot" class="hide-xs">GitHub</a>
+      <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun" class="hide-xs">GitHub</a>
     </nav>
     <button class="theme" id="theme" title="Toggle light/dark" aria-label="Toggle light or dark theme"><svg class="i"><use href="#i-sun"/></svg></button>
   </div>
@@ -216,21 +216,22 @@
         <tr><td><code>CODEREVIEW_CONFIG</code>, <code>CODEREVIEW_CONFIG_YAML</code></td><td>Operator config as a path, or the YAML itself (<a href="#lookup">lookup order</a>).</td></tr>
         <tr><td><code>CODEREVIEW_OVERRIDES</code></td><td><a href="#overrides">Per-repository settings</a> as JSON.</td></tr>
         <tr><td><code>CODEREVIEW_STATE_KEY</code></td><td>A long random secret, the same on every run: the bot signs what it posts and still recognises its own comments after the token changes user.</td></tr>
+        <tr><td><code>CODEREVIEW_ALLOW_CWD_CONFIG</code></td><td><code>true</code>: trust a <code>codereview.yaml</code> in the working directory, also in CI.</td></tr>
         <tr><td><code>GITHUB_TOKEN</code>, <code>GITHUB_API_URL</code></td><td>GitHub token and API base; the token is sent only to that host.</td></tr>
         <tr><td><code>GITLAB_TOKEN</code>, <code>GITLAB_URL</code> / <code>CI_SERVER_URL</code></td><td>GitLab token (<code>api</code> scope) and instance; the token is sent only to that host.</td></tr>
         <tr><td><code>BITBUCKET_TOKEN</code>, or <code>BITBUCKET_EMAIL</code> + <code>BITBUCKET_API_TOKEN</code></td><td>Bitbucket Cloud credentials.</td></tr>
         <tr><td><code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, …</td><td>Provider keys, read automatically for their provider. Bedrock uses the AWS credential chain.</td></tr>
       </tbody>
     </table></div>
-    <p class="hint">Full examples: <a href="https://github.com/divmora/code-review-bot/blob/main/examples/codereview.yaml">examples/codereview.yaml</a> (operator) and <a href="https://github.com/divmora/code-review-bot/blob/main/examples/.codereview.yaml">examples/.codereview.yaml</a> (repository).</p>
+    <p class="hint">Full examples: <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/blob/main/examples/codereview.yaml">examples/codereview.yaml</a> (operator) and <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/blob/main/examples/.codereview.yaml">examples/.codereview.yaml</a> (repository).</p>
   </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Code Review Bot by <a href="https://divmora.com">DIVMORA Technologies</a> · Apache License 2.0</span>
-    <span><a href="./">Home</a> · <a href="https://github.com/divmora/code-review-bot">GitHub</a> · <a href="https://github.com/divmora/code-review-bot/releases">Releases</a> · <a href="https://github.com/divmora/code-review-bot/blob/main/SECURITY.md">Security</a></span>
+    <span>Nexus Code Review Gun · original work by <a href="https://divmora.com">DIVMORA Technologies</a> · Apache License 2.0</span>
+    <span><a href="./">Home</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun">GitHub</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/releases">Releases</a> · <a href="https://github.com/waseeldev/Nexus-Code-Review-Gun/blob/main/SECURITY.md">Security</a></span>
   </div>
 </footer>
 <script src="site.js"></script>
