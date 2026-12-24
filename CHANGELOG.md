@@ -13,6 +13,11 @@
 * **review:** show places that still have a call, text or file name the change replaced
 * **review:** tell the verifier which names in a finding don't exist and which files nothing uses
 
+
+### Bug Fixes
+
+* **llm:** read Claude answers right in which a field ended with the wrong tag; the summary then showed raw tool text and lost its file groups
+
 ## 0.15.0 (2026-12-17)
 
 

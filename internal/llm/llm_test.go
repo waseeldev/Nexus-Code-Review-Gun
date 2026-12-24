@@ -370,3 +370,23 @@ func TestStructuredMode(t *testing.T) {
 		t.Fatalf("chain = %q", got)
 	}
 }
+
+// Seen with Claude Haiku 5.5: "</summary>" instead of "</parameter>" put the
+// fields after the summary into its text.
+func TestSplitLeaked(t *testing.T) {
+	str, list := map[string]any{"type": "string"}, map[string]any{"type": "array"}
+	s := &Schema{JSON: map[string]any{"properties": map[string]any{"summary": str, "title": str, "files": list, "comments": list}}}
+	for in, want := range map[string]string{
+		`{"summary":"Adds X.</summary>\n<parameter name=\"comments\">[{\"a\":1}]","title":"t"}`:                          `{"comments":[{"a":1}],"summary":"Adds X.","title":"t"}`,
+		`{"summary":"A.</summary>\n<parameter name=\"title\">12</parameter>\n<parameter name=\"files\">[]</parameter>"}`: `{"files":[],"summary":"A.","title":"12"}`,
+		`{"files":"[]</files>\n<parameter name=\"comments\">[1]"}`:                                                       `{"comments":[1],"files":[]}`,
+		// Text about such a tag stays: the field is there, or isn't in the schema.
+		`{"summary":"Parses </b><parameter name=\"title\">.","title":"t"}`: `{"summary":"Parses \u003c/b\u003e\u003cparameter name=\"title\"\u003e.","title":"t"}`,
+		`{"summary":"Parses <parameter name=\"other\">."}`:                 `{"summary":"Parses \u003cparameter name=\"other\"\u003e."}`,
+		`{"summary":"plain"}`: `{"summary":"plain"}`,
+	} {
+		if got := string(splitLeaked(json.RawMessage(in), s)); got != want {
+			t.Errorf("splitLeaked(%s)\n got %s\nwant %s", in, got, want)
+		}
+	}
+}

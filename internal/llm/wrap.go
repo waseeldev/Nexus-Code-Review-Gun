@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +35,9 @@ func (r *retrying) Complete(ctx context.Context, req Request) (*Response, error)
 	for attempt := 0; attempt <= r.retries; attempt++ {
 		resp, err := r.Client.Complete(ctx, req)
 		if err == nil {
+			if req.Schema != nil {
+				resp.JSON = splitLeaked(resp.JSON, req.Schema)
+			}
 			return resp, nil
 		}
 		lastErr = err
@@ -123,6 +129,56 @@ func firstObject(s string) (json.RawMessage, error) {
 		start += next + 1
 	}
 	return nil, ErrNoJSON
+}
+
+// Claude sometimes ends a field of a tool call with the wrong tag
+// ("</summary>" for "</parameter>"): the API then takes the fields after it
+// as part of that field's text.
+var (
+	leakedParam = regexp.MustCompile(`\s*(?:</[a-z_]+>\s*)?<parameter name="([a-z_]+)">`)
+	leakedEnd   = regexp.MustCompile(`(?:\s*</(?:parameter|invoke)>)+\s*$`)
+)
+
+// splitLeaked gives fields that ended up in another field's text their own
+// place again. Only fields of the schema that are missing are looked for.
+func splitLeaked(raw json.RawMessage, s *Schema) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if !bytes.Contains(raw, []byte("<parameter name=")) && !bytes.Contains(raw, []byte(`\u003cparameter name=`)) || json.Unmarshal(raw, &fields) != nil {
+		return raw
+	}
+	props, _ := s.JSON["properties"].(map[string]any)
+	set := func(name, text string) {
+		if p, _ := props[name].(map[string]any); p["type"] != "string" && json.Valid([]byte(text)) {
+			fields[name] = json.RawMessage(text)
+			return
+		}
+		fields[name], _ = json.Marshal(text)
+	}
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		var text string
+		if json.Unmarshal(fields[k], &text) != nil {
+			continue
+		}
+		end := len(text)
+		marks := leakedParam.FindAllStringSubmatchIndex(text, -1)
+		for i := len(marks) - 1; i >= 0; i-- {
+			m := marks[i]
+			name := text[m[2]:m[3]]
+			if _, known := props[name]; !known || fields[name] != nil {
+				continue // quoted text, not a field
+			}
+			set(name, leakedEnd.ReplaceAllString(text[m[1]:end], ""))
+			end = m[0]
+		}
+		if end < len(text) {
+			set(k, text[:end])
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // schemaInstruction is appended to the system prompt for backends that have
