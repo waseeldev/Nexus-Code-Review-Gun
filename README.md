@@ -12,8 +12,6 @@ Each run reviews **one** pull/merge request, or your local changes:
 - **CI/CD**: a GitHub Action, GitLab CI job or Bitbucket Pipelines step reviews every push to a PR. There's no server to host.
 - **CLI**: review a PR/MR by URL, or your uncommitted changes before you push.
 
-It is based on [divmora/code-review-bot](https://github.com/divmora/code-review-bot). The command is still called `codereview`.
-
 ## What a review contains
 
 - **Inline comments** on the changed lines, with severity (🔴 critical · 🟠 major · 🟡 minor · 🔵 nitpick), an explanation, and a **one-click committable suggestion** in GitHub or GitLab syntax.
