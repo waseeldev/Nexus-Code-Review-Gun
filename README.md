@@ -62,15 +62,13 @@ Or use the Docker image, whose entrypoint is the `codereview` binary:
 <!-- x-release-please-start-version -->
 ```bash
 docker run --rm -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY -e GITHUB_TOKEN \
-  ghcr.io/waseeldev/nexus-code-review-gun:0.14.0 review https://github.com/org/repo/pull/123
+  ghcr.io/waseeldev/nexus-code-review-gun:0.16.0 review https://github.com/org/repo/pull/123
 
 # local changes: mount the repository at /workspace
 docker run --rm -v "$PWD:/workspace" -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY \
-  ghcr.io/waseeldev/nexus-code-review-gun:0.14.0 review --local
+  ghcr.io/waseeldev/nexus-code-review-gun:0.16.0 review --local
 ```
 <!-- x-release-please-end -->
-
-The newest published image and tag is 0.14.0. This README describes the `main` branch: `--min-score`, checking replies, closing fixed threads and everything else above 0.14.0 in the [changelog](CHANGELOG.md) is not in that image. Until the next release, build from source as above (or `docker build -t codereview .`).
 
 ## How it works
 
@@ -133,7 +131,7 @@ Every response is also parsed leniently (fenced or prose-wrapped JSON, and field
 
 <!-- x-release-please-start-version -->
 ```yaml
-- uses: waseeldev/Nexus-Code-Review-Gun@v0.14.0
+- uses: waseeldev/Nexus-Code-Review-Gun@v0.16.0
   with:
     model: anthropic:claude-sonnet-5-5
     fail-on: critical          # optional gate

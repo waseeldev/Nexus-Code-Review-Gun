@@ -20,7 +20,7 @@ jobs:
     if: ${{ !github.event.pull_request.head.repo.fork }}   # secrets are not available to forks
     runs-on: ubuntu-latest
     steps:
-      - uses: waseeldev/Nexus-Code-Review-Gun@v0.14.0 # x-release-please-version
+      - uses: waseeldev/Nexus-Code-Review-Gun@v0.16.0 # x-release-please-version
         with:
           model: anthropic:claude-sonnet-5-5
           # fail-on: critical

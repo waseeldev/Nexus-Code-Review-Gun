@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.16.0](https://github.com/waseeldev/Nexus-Code-Review-Gun/releases/tag/v0.16.0) (2026-12-24)
 
 
 ### Features
