@@ -55,11 +55,13 @@ func (s Severity) AtLeast(min Severity) bool { return severityRank[s] >= severit
 
 // Finding is one validated review comment.
 type Finding struct {
-	Path        string   `json:"path"`
-	OldPath     string   `json:"old_path,omitempty"`
-	StartLine   int      `json:"start_line"`
-	EndLine     int      `json:"end_line"`
-	OldLine     int      `json:"-"`
+	Path      string `json:"path"`
+	OldPath   string `json:"old_path,omitempty"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+	OldLine   int    `json:"-"`
+	// Side is SideOld when the lines are those of a deleted file.
+	Side        string   `json:"side,omitempty"`
 	Severity    Severity `json:"severity"`
 	Category    string   `json:"category"`
 	Title       string   `json:"title"`
@@ -80,6 +82,10 @@ type Finding struct {
 	// URL links to the inline comment posted for this finding (empty when
 	// not posted, or when the code host did not say where it is).
 	URL string `json:"url,omitempty"`
+	// Preexisting: the problem was there before the change, which only
+	// touched its lines in passing. It is posted, and fail_on and approvals
+	// look at it, but it doesn't lower the scores.
+	Preexisting bool `json:"preexisting,omitempty"`
 
 	lineText string
 	// carried is the earlier finding this one stands for (Result.Carried).
@@ -93,6 +99,9 @@ type Finding struct {
 
 // KindQuestion marks a finding posted as a question to the author.
 const KindQuestion = "question"
+
+// SideOld marks a finding on the lines of a deleted file.
+const SideOld = "old"
 
 // Highlight is a group of release-notes bullets.
 type Highlight struct {
@@ -207,11 +216,14 @@ type Result struct {
 	// Previous says what became of the previous review's open findings:
 	// fixed, dismissed (thread resolved, code unchanged) or still open.
 	Previous *PreviousFindings `json:"previous_findings,omitempty"`
+	// ReplyChecks says what became of people's replies to open findings.
+	ReplyChecks []ReplyCheck `json:"reply_checks,omitempty"`
 	// Carried are earlier findings not reported again whose code didn't
 	// change: not posted, but they count towards the scores.
 	Carried []Finding `json:"-"`
-	// open is what the summary's state keeps for the next review.
-	open []PrevFinding
+	// open is what the summary's state keeps for the next review, and fixed
+	// the earlier findings that are gone.
+	open, fixed []PrevFinding
 }
 
 // allFindings are the new, overflow and repeated findings: everything still
@@ -311,7 +323,8 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 		res.Guidelines = append(res.Guidelines, g.Path)
 	}
 
-	var files []*diff.File
+	verify := e.Limits.Verify == nil || *e.Limits.Verify
+	var files, same []*diff.File
 	var findings []Finding
 	byPath := map[string]*diff.File{}
 	for i := range in.Files {
@@ -328,6 +341,7 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 		}
 		if in.OnlyPaths != nil && !in.OnlyPaths[f.Path] {
 			res.Unchanged = append(res.Unchanged, f.Path)
+			same = append(same, f)
 			if s, ok := in.PrevFileSummaries[f.Path]; ok {
 				res.FileSummaries[f.Path] = s
 			}
@@ -336,13 +350,22 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 		files = append(files, f)
 		byPath[f.Path] = f
 	}
-	// noReview ends a run without model calls: secrets found are reported, and
-	// what earlier reviews found is kept for the next one.
+	files = e.limitRemovals(res, files, byPath)
+	// noReview ends a run with nothing to review: secrets found are reported,
+	// and what earlier reviews found is kept for the next one, except what a
+	// reply clears. Only then are there model calls.
 	noReview := func() *Result {
-		e.rankAndCap(res, in, e.filter(res, in, findings))
+		kept := e.filter(res, in, findings)
+		if verify && !res.TooLarge {
+			in.PrevFindings = e.checkReplies(ctx, res, in)
+		}
+		e.rankAndCap(res, in, kept)
 		res.SeverityMix = severityMix(append(append([]Finding{}, res.Findings...), res.Overflow...))
 		e.reconcile(res, in)
-		if in.PrevScores != nil {
+		if anyAccepted(res.ReplyChecks) && !e.FindingsOnly {
+			res.Diagram = in.PrevDiagram
+			e.walkthrough(ctx, res, in, same) // the scores change
+		} else if in.PrevScores != nil {
 			res.carry = &carriedScores{Scores: *in.PrevScores, SHA: in.PrevScoresSHA, Open: in.PrevOpen}
 		}
 		res.open = res.openState(in.Files)
@@ -481,7 +504,7 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 	}
 
 	kept := e.filter(res, in, findings)
-	if e.Limits.Verify == nil || *e.Limits.Verify {
+	if verify {
 		// Findings already posted on the PR are verified too: they count
 		// towards the scores, so a speculative one must not slip through
 		// just because an earlier run posted it.
@@ -500,6 +523,7 @@ func (e *Engine) Run(ctx context.Context, in Input) (*Result, error) {
 			}
 		}
 		kept = e.filter(res, in, kept) // fingerprints and dedupes findings the verifier added
+		in.PrevFindings = e.checkReplies(ctx, res, in)
 	}
 	crossCheckMissing(res, kept, files)
 	crossCheckMissing(res, res.Repeated, files)
@@ -530,6 +554,9 @@ func (e *Engine) fetchContents(ctx context.Context, in Input, files []*diff.File
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
 	for _, f := range files {
+		if f.Status == diff.Deleted {
+			continue
+		}
 		wg.Add(1)
 		go func(f *diff.File) {
 			defer wg.Done()
@@ -748,7 +775,7 @@ func fileBlock(f *diff.File, hunks []diff.Hunk, instr []string, content, part st
 		b.WriteString("<instructions>\n" + escapePromptTags(strings.Join(instr, "\n")) + "\n</instructions>\n")
 	}
 	b.WriteString(content) // pre-rendered <full_content> or <context_excerpt>
-	view := diff.File{Path: f.Path, Hunks: hunks}
+	view := diff.File{Path: f.Path, Status: f.Status, Hunks: hunks}
 	b.WriteString("<diff>\n" + escapeCodeTags(view.Annotated()) + "</diff>\n</file>\n")
 	return b.String()
 }
@@ -823,7 +850,8 @@ type rawComment struct {
 
 // validate maps a model comment onto the diff. The range must sit inside
 // one hunk and touch an added line (or a pure-deletion hunk), so the bot
-// never comments on code the change did not touch.
+// never comments on code the change did not touch. In a deleted file the
+// lines are the removed ones, by their old numbers.
 func validate(f *diff.File, c rawComment) (Finding, bool) {
 	end, start := c.end, c.start
 	if end <= 0 {
@@ -831,6 +859,19 @@ func validate(f *diff.File, c rawComment) (Finding, bool) {
 	}
 	if start <= 0 || start > end {
 		start = end
+	}
+	if f.Status == diff.Deleted {
+		last := removedLine(f, end)
+		if last == nil {
+			return Finding{}, false
+		}
+		if removedLine(f, start) == nil {
+			start = end
+		}
+		c.suggest = "" // nothing to replace
+		fd, ok := newFinding(f, c, start, end, last)
+		fd.Side = SideOld
+		return fd, ok
 	}
 	h := f.HunkFor(end)
 	if h == nil || h.LineAt(end) == nil {
@@ -858,12 +899,35 @@ func validate(f *diff.File, c rawComment) (Finding, bool) {
 	if !touches && hunkHasAdds {
 		return Finding{}, false
 	}
+	fd, ok := newFinding(f, c, start, end, h.LineAt(end))
+	if ok && keepSuggestion {
+		fd.Suggestion = cleanSuggestion(c.suggest)
+		// A suggestion identical to the current code is noise.
+		if fd.Suggestion != "" && fd.Suggestion == currentText(h, start, end) {
+			fd.Suggestion = ""
+		}
+	}
+	return fd, ok
+}
+
+// removedLine is a deleted file's line by its old number, or nil.
+func removedLine(f *diff.File, oldNo int) *diff.Line {
+	for _, h := range f.Hunks {
+		for i := range h.Lines {
+			if h.Lines[i].Kind == diff.Del && h.Lines[i].OldNo == oldNo {
+				return &h.Lines[i]
+			}
+		}
+	}
+	return nil
+}
+
+func newFinding(f *diff.File, c rawComment, start, end int, endLine *diff.Line) (Finding, bool) {
 	title := strings.TrimSpace(c.title)
 	body := strings.TrimSpace(c.body)
 	if title == "" && body == "" {
 		return Finding{}, false
 	}
-	endLine := h.LineAt(end)
 	fd := Finding{
 		Path: f.Path, OldPath: f.OldPath, StartLine: start, EndLine: end,
 		Severity: ParseSeverity(c.severity), Category: normCategory(c.category),
@@ -877,13 +941,6 @@ func validate(f *diff.File, c rawComment) (Finding, bool) {
 		fd.Kind = KindQuestion
 		if severityRank[fd.Severity] > severityRank[Minor] {
 			fd.Severity = Minor // a question is not a defect until answered
-		}
-	}
-	if keepSuggestion {
-		fd.Suggestion = cleanSuggestion(c.suggest)
-		// A suggestion identical to the current code is noise.
-		if fd.Suggestion != "" && fd.Suggestion == currentText(h, start, end) {
-			fd.Suggestion = ""
 		}
 	}
 	return fd, true
@@ -1192,10 +1249,10 @@ func (e *Engine) walkthrough(ctx context.Context, res *Result, in Input, files [
 		if f.Kind == KindQuestion {
 			kind = "question"
 		}
-		fmt.Fprintf(&b, "- [%s/%s] %s:%d %s\n", f.Severity, kind, escapePromptTags(f.Path), f.EndLine, escapePromptTags(f.Title))
+		fmt.Fprintf(&b, "- [%s/%s] %s:%d %s%s\n", f.Severity, kind, escapePromptTags(f.Path), f.EndLine, escapePromptTags(f.Title), preexistingNote(f))
 	}
 	for _, f := range res.Carried {
-		fmt.Fprintf(&b, "- [%s/%s] %s:%d %s (from an earlier review, not fixed: its code is unchanged)\n", f.Severity, f.Category, escapePromptTags(f.Path), f.EndLine, escapePromptTags(f.Title))
+		fmt.Fprintf(&b, "- [%s/%s] %s:%d %s (from an earlier review, not fixed: its code is unchanged)%s\n", f.Severity, f.Category, escapePromptTags(f.Path), f.EndLine, escapePromptTags(f.Title), preexistingNote(f))
 	}
 	b.WriteString("</findings>\n")
 	if s := strings.TrimSpace(in.Repo.HighLevelSummaryInstructions); s != "" {
@@ -1316,7 +1373,7 @@ func (e *Engine) anchor(res *Result, in Input, reasons map[string]string) {
 	if prev == nil || res.Scores == nil {
 		return
 	}
-	if in.PR != nil && in.PrevScoresSHA != "" && in.PrevScoresSHA == in.PR.HeadSHA {
+	if in.PR != nil && in.PrevScoresSHA != "" && in.PrevScoresSHA == in.PR.HeadSHA && !anyAccepted(res.ReplyChecks) {
 		sc := *prev
 		res.Scores = &sc
 		return
@@ -1325,7 +1382,7 @@ func (e *Engine) anchor(res *Result, in Input, reasons map[string]string) {
 	if in.PrevFindings != nil { // counted the same way as now
 		var fs []Finding
 		for _, p := range in.PrevFindings {
-			fs = append(fs, Finding{Severity: p.Severity, Category: p.Category})
+			fs = append(fs, p.finding())
 		}
 		prevOpen = OpenFindings(fs)
 	}

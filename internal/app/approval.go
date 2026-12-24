@@ -79,6 +79,15 @@ func (a Approval) Decide(res *review.Result) (verdict, reason string) {
 			n, strings.Join(names, ", "))
 	}
 	if a.MinScore > 0 || a.MinSecurity > 0 {
+		// The scores leave out problems older than the change; a rule that
+		// goes by scores must still not approve over a serious one.
+		for _, list := range [][]review.Finding{res.Findings, res.Overflow, res.Repeated, res.Carried} {
+			for _, f := range list {
+				if f.Preexisting && f.Severity.AtLeast(review.Major) {
+					return verdictBlock, fmt.Sprintf("a %s problem from before this change is still open", f.Severity)
+				}
+			}
+		}
 		if res.Scores == nil {
 			return verdictUnknown, "the review gave no scores"
 		}

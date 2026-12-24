@@ -68,9 +68,9 @@ func (g *GitHubClient) Feedback(ctx context.Context, pr *PR) ([]Feedback, error)
 		}
 	}
 	if len(out) > 0 {
-		if resolved, err := g.resolvedThreads(ctx, pr); err == nil {
+		if resolved, err := g.reviewThreads(ctx, pr); err == nil {
 			for id, i := range byID {
-				out[i].Resolved, out[i].ResolvedKnown = resolved[id], true
+				out[i].Resolved, out[i].ResolvedKnown = resolved[id].resolved, true
 			}
 		}
 	}
@@ -87,9 +87,14 @@ func (g *GitHubClient) graphqlURL() string {
 	return g.r.base + "/graphql"
 }
 
-// resolvedThreads maps the first comment of each review thread (its REST
-// ID) to whether the thread is resolved.
-func (g *GitHubClient) resolvedThreads(ctx context.Context, pr *PR) (map[int64]bool, error) {
+type ghThread struct {
+	id       string // GraphQL node ID
+	resolved bool
+}
+
+// reviewThreads maps the first comment of each review thread (its REST ID)
+// to the thread.
+func (g *GitHubClient) reviewThreads(ctx context.Context, pr *PR) (map[int64]ghThread, error) {
 	owner, name, ok := strings.Cut(pr.Repo, "/")
 	if !ok {
 		return nil, fmt.Errorf("github: bad repository %q", pr.Repo)
@@ -98,13 +103,13 @@ func (g *GitHubClient) resolvedThreads(ctx context.Context, pr *PR) (map[int64]b
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $after) {
-        nodes { isResolved comments(first: 1) { nodes { databaseId } } }
+        nodes { id isResolved comments(first: 1) { nodes { databaseId } } }
         pageInfo { hasNextPage endCursor }
       }
     }
   }
 }`
-	out := map[int64]bool{}
+	out := map[int64]ghThread{}
 	var after *string
 	for range 50 {
 		var v struct {
@@ -113,7 +118,8 @@ func (g *GitHubClient) resolvedThreads(ctx context.Context, pr *PR) (map[int64]b
 					PullRequest struct {
 						ReviewThreads struct {
 							Nodes []struct {
-								IsResolved bool `json:"isResolved"`
+								ID         string `json:"id"`
+								IsResolved bool   `json:"isResolved"`
 								Comments   struct {
 									Nodes []struct {
 										DatabaseID int64 `json:"databaseId"`
@@ -142,7 +148,7 @@ func (g *GitHubClient) resolvedThreads(ctx context.Context, pr *PR) (map[int64]b
 		t := v.Data.Repository.PullRequest.ReviewThreads
 		for _, n := range t.Nodes {
 			if len(n.Comments.Nodes) > 0 {
-				out[n.Comments.Nodes[0].DatabaseID] = n.IsResolved
+				out[n.Comments.Nodes[0].DatabaseID] = ghThread{n.ID, n.IsResolved}
 			}
 		}
 		if !t.PageInfo.HasNextPage {

@@ -32,9 +32,12 @@ const (
 	SkipNoTextChanges = "no textual changes"
 )
 
+// skipRemovalLimit: see limitRemovals.
+const skipRemovalLimit = "only removes code, and is over the limit for that (max_files, or three batches)"
+
 // Unreviewed reports whether a skipped file holds a change nobody reviewed
-// that the repository's own config didn't exclude: deleted, binary,
-// truncated, generated, ignored by default or deletion-only. The PR's
+// that the repository's own config didn't exclude: binary, truncated,
+// generated, ignored by default, or a removal over the limit. The PR's
 // author controls those files, so they keep the bot from approving.
 func (s SkippedFile) Unreviewed() bool {
 	return s.Reason != SkipPathFilters && s.Reason != SkipNoTextChanges
@@ -43,12 +46,12 @@ func (s SkippedFile) Unreviewed() bool {
 // skipReason says why a file is not reviewed, or "" to review it.
 func skipReason(f *diff.File, rc *config.RepoConfig) string {
 	switch {
-	case f.Status == diff.Deleted:
-		return "deleted"
 	case f.Binary:
 		return "binary"
 	case f.Truncated:
 		return "diff too large for the code host API"
+	case f.Status == diff.Deleted && len(f.Hunks) == 0:
+		return "deleted"
 	case len(f.Hunks) == 0:
 		return SkipNoTextChanges
 	}
@@ -61,9 +64,6 @@ func skipReason(f *diff.File, rc *config.RepoConfig) string {
 			return "ignored by default (lockfile, generated, vendored or asset)"
 		}
 	}
-	if f.AddedCount() == 0 {
-		return "only deletions"
-	}
 	for _, h := range f.Hunks {
 		for i, l := range h.Lines {
 			if i > 5 {
@@ -75,6 +75,33 @@ func skipReason(f *diff.File, rc *config.RepoConfig) string {
 		}
 	}
 	return ""
+}
+
+// limitRemovals keeps files that only lose code (deleted, or nothing but
+// deletions) from pushing a pull request over max_files or eating the token
+// budget: they get the places the other files leave, and three batches.
+func (e *Engine) limitRemovals(res *Result, files []*diff.File, byPath map[string]*diff.File) []*diff.File {
+	places, tokens := e.Limits.MaxFiles, 3*e.Limits.BatchTokens
+	for _, f := range files {
+		if f.AddedCount() > 0 {
+			places--
+		}
+	}
+	var out []*diff.File
+	for _, f := range files {
+		if f.AddedCount() == 0 {
+			t := estimateTokens(f.Annotated())
+			if places <= 0 || t > tokens {
+				res.Skipped = append(res.Skipped, SkippedFile{f.Path, skipRemovalLimit})
+				delete(byPath, f.Path)
+				continue
+			}
+			places--
+			tokens -= t
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func explicitlyIncluded(rc *config.RepoConfig, p string) bool {

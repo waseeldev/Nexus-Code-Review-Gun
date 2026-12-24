@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,6 +224,9 @@ type bbComment struct {
 		To   *int   `json:"to"`
 		From *int   `json:"from"`
 	} `json:"inline"`
+	Parent *struct {
+		ID int64 `json:"id"`
+	} `json:"parent"`
 }
 
 // selfUUID is the token account's UUID: only its comments are the bot's.
@@ -260,6 +264,7 @@ func (b *BitbucketClient) BotState(ctx context.Context, pr *PR) (*BotState, erro
 	}
 	st := &BotState{Fingerprints: map[string]bool{}}
 	var pick summaryPick
+	threads := map[int64]int{} // comment ID -> its thread's bot comment in st.Comments
 	err = b.pages(ctx, b.prPath(pr.Ref)+"/comments?pagelen=100", func(values json.RawMessage) error {
 		var page []bbComment
 		if err := json.Unmarshal(values, &page); err != nil {
@@ -271,6 +276,12 @@ func (b *BitbucketClient) BotState(ctx context.Context, pr *PR) (*BotState, erro
 			}
 			body := fromBitbucketMarkdown(c.Content.Raw)
 			trusted, editable := b.trustedComment(self != "", bitbucketTrusted(self, c.User.UUID, c.User.Type), pr.Ref, body)
+			if c.Parent != nil {
+				if i, ok := threads[c.Parent.ID]; ok {
+					threads[c.ID] = i
+					st.Comments[i].addReply(body, trusted)
+				}
+			}
 			if !trusted {
 				continue // only the bot's own comments, or signed ones (issue #21)
 			}
@@ -286,6 +297,8 @@ func (b *BitbucketClient) BotState(ctx context.Context, pr *PR) (*BotState, erro
 					line = *c.Inline.From
 				}
 				if pc, ok := parsePosted(c.Inline.Path, line, body); ok {
+					threads[c.ID] = len(st.Comments)
+					pc.Thread = strconv.FormatInt(c.ID, 10)
 					st.Comments = append(st.Comments, pc)
 				}
 			}
@@ -293,6 +306,7 @@ func (b *BitbucketClient) BotState(ctx context.Context, pr *PR) (*BotState, erro
 		return nil
 	})
 	pick.apply(st)
+	st.settleThreads()
 	return st, err
 }
 
@@ -309,9 +323,13 @@ func (b *BitbucketClient) PostInline(ctx context.Context, pr *PR, _ string, comm
 			// Feedback needs it to tell whether the lines changed later.
 			text = strings.TrimRight(text, "\n") + "\n\n" + CommitTag(pr.HeadSHA)
 		}
+		side := "to"
+		if c.OldSide {
+			side = "from"
+		}
 		body := map[string]any{
 			"content": b.bbContent(pr.Ref, text),
-			"inline":  map[string]any{"path": c.Path, "to": c.Line},
+			"inline":  map[string]any{"path": c.Path, side: c.Line},
 		}
 		var posted struct {
 			Links struct {

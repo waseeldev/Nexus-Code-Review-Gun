@@ -26,6 +26,10 @@ type PrevFinding struct {
 	Category    string   `json:"cat"`
 	Title       string   `json:"title"`
 	Fingerprint string   `json:"fp,omitempty"`
+	// Side is SideOld when Start and End are lines of a deleted file.
+	Side string `json:"side,omitempty"`
+	// Preexisting: see Finding.Preexisting.
+	Preexisting bool `json:"old_problem,omitempty"`
 	// CodeHash and CodeLines identify the code at the finding when it was
 	// reported (CodeLines non-blank lines, see codeHash); empty when it
 	// wasn't in the diff.
@@ -35,6 +39,13 @@ type PrevFinding struct {
 	// Changed is set by the caller before a review: the code at the
 	// finding changed (or the file is gone) since the previous review.
 	Changed bool `json:"-"`
+	// answered: a reply showed it is wrong (see checkReplies).
+	answered bool
+}
+
+func (p PrevFinding) finding() Finding {
+	return Finding{Path: p.Path, StartLine: p.Start, EndLine: p.End, Side: p.Side, Severity: p.Severity, Category: p.Category,
+		Title: p.Title, Fingerprint: p.Fingerprint, Preexisting: p.Preexisting}
 }
 
 // FindingRef names a finding in the JSON result.
@@ -52,6 +63,9 @@ type PreviousFindings struct {
 	Fixed int `json:"fixed"`
 	// Dismissed: not reported again, code unchanged, thread resolved.
 	Dismissed int `json:"dismissed"`
+	// Answered: a developer's reply, checked against the code, showed that
+	// the finding was wrong.
+	Answered int `json:"answered,omitempty"`
 	// StillOpen: reported again, or code unchanged and thread open.
 	StillOpen     int          `json:"still_open"`
 	FixedList     []FindingRef `json:"fixed_findings,omitempty"`
@@ -130,7 +144,11 @@ func findingCode(files []diff.File, f Finding) (hash string, n int) {
 	return "", 0
 }
 
-func affectsScore(f Finding) bool { return f.Kind != KindQuestion && f.Severity.AtLeast(Minor) }
+// isProblem: minor or worse, and not a question.
+func isProblem(f Finding) bool { return f.Kind != KindQuestion && f.Severity.AtLeast(Minor) }
+
+// affectsScore: a problem this change is to blame for.
+func affectsScore(f Finding) bool { return isProblem(f) && !f.Preexisting }
 
 func ref(p PrevFinding) FindingRef {
 	return FindingRef{Path: p.Path, Line: p.End, Severity: p.Severity, Category: p.Category, Title: p.Title}
@@ -180,20 +198,27 @@ func (e *Engine) reconcile(res *Result, in Input) {
 	for _, p := range in.PrevFindings {
 		k := dimensionOf(p.Category)
 		switch {
+		case p.answered:
+			pf.Answered++
 		case reportedAgain(p, now):
 			pf.StillOpen++
 		case p.Changed:
 			pf.Fixed++
+			res.fixed = append(res.fixed, p)
 			pf.fixedBy[k]++
 			pf.FixedList = append(pf.FixedList, ref(p))
 		default:
-			res.Carried = append(res.Carried, Finding{Path: p.Path, StartLine: p.Start, EndLine: p.End, Severity: p.Severity,
-				Category: p.Category, Title: p.Title, Fingerprint: p.Fingerprint, carried: &p})
-			pf.carriedBy[k]++
-			if resolvedThread(p, in.Existing) {
-				res.Carried[len(res.Carried)-1].dismissed = true
+			f := p.finding()
+			f.carried, f.dismissed = &p, resolvedThread(p, in.Existing)
+			res.Carried = append(res.Carried, f)
+			if affectsScore(f) {
+				pf.carriedBy[k]++
+			}
+			if f.dismissed {
 				pf.Dismissed++
-				pf.dismissedBy[k]++
+				if affectsScore(f) {
+					pf.dismissedBy[k]++
+				}
 				pf.DismissedList = append(pf.DismissedList, ref(p))
 			} else {
 				pf.StillOpen++
@@ -221,18 +246,18 @@ func UnresolvedBefore(prev []PrevFinding, existing []vcs.PostedComment) []Findin
 	var out []Finding
 	for _, p := range prev {
 		if !resolvedThread(p, existing) {
-			out = append(out, Finding{Path: p.Path, StartLine: p.Start, EndLine: p.End, Severity: p.Severity, Category: p.Category, Title: p.Title})
+			out = append(out, p.finding())
 		}
 	}
 	return out
 }
 
 // openState is what the summary's state keeps for the next review: the
-// findings that count towards the scores, with the code they point at.
+// problems still open, with the code they point at.
 func (r *Result) openState(files []diff.File) []PrevFinding {
 	var out []PrevFinding
 	for _, f := range r.scoreFindings() {
-		if !affectsScore(f) || len(out) >= maxPrevFindings {
+		if !isProblem(f) || len(out) >= maxPrevFindings {
 			continue
 		}
 		if f.carried != nil {
@@ -243,7 +268,7 @@ func (r *Result) openState(files []diff.File) []PrevFinding {
 		}
 		hash, n := findingCode(files, f)
 		out = append(out, PrevFinding{Path: f.Path, Start: f.StartLine, End: f.EndLine, Severity: f.Severity, Category: f.Category,
-			Title: f.Title, Fingerprint: f.Fingerprint, CodeHash: hash, CodeLines: n})
+			Title: f.Title, Fingerprint: f.Fingerprint, Side: f.Side, Preexisting: f.Preexisting, CodeHash: hash, CodeLines: n})
 	}
 	return out
 }

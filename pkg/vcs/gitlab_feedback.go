@@ -26,6 +26,7 @@ func (g *GitLabClient) Feedback(ctx context.Context, pr *PR) ([]Feedback, error)
 		Position   *struct {
 			NewPath   string `json:"new_path"`
 			NewLine   int    `json:"new_line"`
+			OldLine   int    `json:"old_line"`
 			HeadSHA   string `json:"head_sha"`
 			LineRange *struct {
 				Start struct {
@@ -53,6 +54,9 @@ func (g *GitLabClient) Feedback(ctx context.Context, pr *PR) ([]Feedback, error)
 				continue
 			}
 			p := first.Position
+			if p.NewLine == 0 { // on a deleted file
+				p.NewLine = p.OldLine
+			}
 			pc, ok := parsePosted(p.NewPath, p.NewLine, first.Body)
 			if !ok {
 				continue

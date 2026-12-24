@@ -52,7 +52,7 @@ func ToComments(fs []Finding, platform string) []vcs.Comment {
 	out := make([]vcs.Comment, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, vcs.Comment{
-			Path: f.Path, OldPath: f.OldPath, StartLine: f.StartLine, Line: f.EndLine, OldLine: f.OldLine,
+			Path: f.Path, OldPath: f.OldPath, StartLine: f.StartLine, Line: f.EndLine, OldLine: f.OldLine, OldSide: f.Side == SideOld,
 			Body: CommentBody(f, platform), Fingerprint: f.Fingerprint,
 		})
 	}
@@ -267,8 +267,11 @@ func SummaryMarkdown(res *Result, opts SummaryOptions) string {
 	} else if res.ScoresNote != "" {
 		b.WriteString("_No scores this time: " + escapeInline(vcs.StripMarkers(res.ScoresNote)) + "._\n\n")
 	}
-	if pf := res.Previous; pf != nil && pf.Fixed+pf.Dismissed > 0 {
+	if pf := res.Previous; pf != nil && pf.Fixed+pf.Dismissed+pf.Answered > 0 {
 		fmt.Fprintf(&b, "Earlier findings: %d fixed, %d dismissed, %d still open.", pf.Fixed, pf.Dismissed, pf.StillOpen)
+		if pf.Answered > 0 {
+			fmt.Fprintf(&b, " %d cleared by a reply.", pf.Answered)
+		}
 		if pf.Dismissed > 0 {
 			b.WriteString(" Dismissed means resolved without a code change; those still count towards the scores.")
 		}
@@ -279,6 +282,18 @@ func SummaryMarkdown(res *Result, opts SummaryOptions) string {
 				break
 			}
 			fmt.Fprintf(&b, "- Dismissed: %s (%s, `%s:%d`)\n", escapeInline(vcs.SanitizeModelMarkdown(truncate(f.Title, 120))), f.Severity, vcs.StripMarkers(f.Path), f.Line)
+		}
+		b.WriteString("\n")
+	}
+	if len(res.ReplyChecks) > 0 {
+		b.WriteString("Replies checked against the code:\n")
+		for _, c := range res.ReplyChecks {
+			what := "Kept"
+			if c.Accepted {
+				what = "Cleared"
+			}
+			fmt.Fprintf(&b, "- %s: %s (%s, `%s:%d`). %s\n", what, escapeInline(vcs.SanitizeModelMarkdown(truncate(c.Title, 120))), c.Severity,
+				vcs.StripMarkers(c.Path), c.Line, escapeInline(vcs.SanitizeModelMarkdown(truncate(c.Reason, 300))))
 		}
 		b.WriteString("\n")
 	}

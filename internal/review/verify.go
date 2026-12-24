@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -40,6 +41,13 @@ You may adjust severity when the reviewer over- or under-stated it. Major means 
 normal use takes ("do not merge yet"); an edge-case bug, missing tests or a maintainability problem is minor; style and
 naming are nitpicks. Reviewers tend to overstate: lower a severity the code does not support.
 
+old_code: for a confirmed finding, when the removed ("-") lines show that the same problem was there before and this
+change only renamed, moved or reformatted that code, copy the removed line that had the problem, exactly. Leave it empty
+when the change made the problem, made it worse or easier to reach, or tried to fix it and fell short, and when in doubt.
+
+In a file with status "deleted" and in a hunk with only removed lines, a finding is about what the removal breaks or
+weakens (a caller left behind, a lost check): it is a false positive when nothing still needs the removed code.
+
 A finding that says something is missing, not registered, not defined, not added or never set elsewhere ("the route is
 not registered", "this function is not defined", "no migration adds the column") is a false positive when another
 file changed in this pull request adds it: check <pr_evidence> and <changed_files> before confirming one. If the
@@ -70,6 +78,7 @@ var verifySchema = &llm.Schema{
 						"reason":     map[string]any{"type": "string"},
 						"confidence": map[string]any{"type": "number"},
 						"severity":   map[string]any{"type": "string", "enum": []string{"critical", "major", "minor", "nitpick"}},
+						"old_code":   map[string]any{"type": "string", "description": "The removed line that already had this problem, copied exactly; empty otherwise"},
 					},
 				},
 			},
@@ -85,6 +94,7 @@ type verifyOutput struct {
 		Reason     string    `json:"reason"`
 		Severity   string    `json:"severity"`
 		Confidence flexFloat `json:"confidence"`
+		OldCode    string    `json:"old_code"`
 	} `json:"verdicts"`
 	Missed []struct {
 		Path       string    `json:"path"`
@@ -250,6 +260,7 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 		verifier = e.VerifyLLM
 	}
 
+	facts := newRepoFacts(in)
 	outs := make([]verifyBatchOut, len(batches))
 	sem := make(chan struct{}, max(e.Limits.Concurrency, 1))
 	cachePrefix := ""
@@ -282,6 +293,7 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 			// when the files above used up the budget.
 			extra := manifestBlock(all, res.FileSummaries, verifyManifestNote, max(4000, (budget-b.Len())/5))
 			extra += evidenceBlock(cands, all, max(4000, (budget-b.Len()-len(extra))/3))
+			extra += facts.block(ctx, cands)
 			skip := map[string]bool{}
 			for _, p := range vb.paths {
 				skip[p] = true
@@ -382,6 +394,10 @@ func (e *Engine) verify(ctx context.Context, res *Result, in Input, byPath map[s
 				v.Questions++
 			default:
 				v.Confirmed++
+				if inOldCode(in.Files, *f, vd.OldCode) {
+					f.Preexisting = true
+					f.Body += "\n\n_This problem was there before this change, so it doesn't lower the scores._"
+				}
 			}
 		}
 		if e.Limits.VerifyCanAdd {
@@ -432,6 +448,18 @@ func (e *Engine) verifyFileBlock(f *diff.File, instr []string, content string, c
 	if len(blk) <= maxChars {
 		return blk
 	}
+	if f.Status == diff.Deleted { // one big hunk: keep the parts with findings
+		var parts []diff.Hunk
+		for _, h := range f.Hunks {
+			for _, piece := range cutHunk(h, maxChars/max(len(candIdx), 1)) {
+				view := diff.File{Hunks: []diff.Hunk{piece}}
+				if slices.ContainsFunc(candIdx, func(i int) bool { return removedLine(&view, findings[i].EndLine) != nil }) {
+					parts = append(parts, piece)
+				}
+			}
+		}
+		return fileBlock(f, parts, nil, "", "")
+	}
 	// Keep only hunks containing candidate findings if full hunks exceed budget.
 	if len(candIdx) > 0 {
 		var relevant []diff.Hunk
@@ -447,4 +475,36 @@ func (e *Engine) verifyFileBlock(f *diff.File, instr []string, content string, c
 		}
 	}
 	return blk
+}
+
+// inOldCode checks the verifier's claim that a finding's problem is older
+// than the change: the line it quotes must be a removed one, next to the
+// finding or moved unchanged from elsewhere in the pull request.
+func inOldCode(files []diff.File, f Finding, quote string) bool {
+	quote = oneLine(quote)
+	if len(quote) < 6 || f.Side == SideOld {
+		return false
+	}
+	for i := range files {
+		for j := range files[i].Hunks {
+			h := &files[i].Hunks[j]
+			near := files[i].Path == f.Path && files[i].HunkFor(f.EndLine) == h && hasAdds(*h)
+			for _, l := range h.Lines {
+				if old := oneLine(l.Text); l.Kind == diff.Del && strings.Contains(old, quote) && (near || old == oneLine(f.lineText)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// oneLine is s with its white space collapsed.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func preexistingNote(f Finding) string {
+	if f.Preexisting {
+		return " (there before this change)"
+	}
+	return ""
 }

@@ -44,9 +44,14 @@ func TestPreviousFindingsChanged(t *testing.T) {
 	keep.CodeHash, keep.CodeLines = review.HashCode("if token == want {"), 1
 	fixed.CodeHash, fixed.CodeLines = review.HashCode("for {", "retry()"), 2
 	untouched.CodeHash, untouched.CodeLines = review.HashCode("m[k] = v"), 1
-	st, _ := json.Marshal(review.State{Findings: []review.PrevFinding{keep, fixed, untouched, gone}})
+	// A finding on a deleted file is fixed when the file is back.
+	stillDeleted := review.PrevFinding{Path: "del.go", End: 2, Severity: review.Major, Category: "bug", Title: "t5", Side: review.SideOld}
+	restored := stillDeleted
+	restored.Path = "back.go"
+	st, _ := json.Marshal(review.State{Findings: []review.PrevFinding{keep, fixed, untouched, gone, stillDeleted, restored}})
 	state := &vcs.BotState{ReviewedSHA: "old", State: st}
-	c := &prevClient{changed: []string{"auth.go", "retry.go", "old.go"}, files: map[string]string{
+	c := &prevClient{changed: []string{"auth.go", "retry.go", "old.go", "del.go", "back.go"}, files: map[string]string{
+		"back.go":  "package a\n",
 		"auth.go":  "package a\n\n// a comment added above\n    if token == want {\n",
 		"retry.go": "for i := 0; i < 3; i++ {\n\tretry()\n}\n",
 	}}
@@ -56,7 +61,7 @@ func TestPreviousFindingsChanged(t *testing.T) {
 	for _, p := range out {
 		got[p.Path] = p.Changed
 	}
-	if len(out) != 4 || got["auth.go"] || !got["retry.go"] || got["jobs.go"] || !got["old.go"] {
+	if len(out) != 6 || got["del.go"] || !got["back.go"] || got["auth.go"] || !got["retry.go"] || got["jobs.go"] || !got["old.go"] {
 		t.Errorf("changed = %v", got)
 	}
 	for _, p := range c.fetched {
@@ -69,7 +74,7 @@ func TestPreviousFindingsChanged(t *testing.T) {
 	c.noCompar, c.fetched = true, nil
 	c.files["jobs.go"] = "m[k] = v\n"
 	out = r.previousFindings(context.Background(), c, &vcs.PR{HeadSHA: "new"}, state)
-	if out[2].Changed || len(c.fetched) != 4 {
+	if out[2].Changed || out[4].Changed || len(c.fetched) != 6 {
 		t.Errorf("force-push: %+v %v", out, c.fetched)
 	}
 	c.noCompar = false
@@ -77,7 +82,7 @@ func TestPreviousFindingsChanged(t *testing.T) {
 	// Same head as the last review: nothing changed, nothing fetched.
 	c.fetched = nil
 	state.ReviewedSHA = "new"
-	if out := r.previousFindings(context.Background(), c, &vcs.PR{HeadSHA: "new"}, state); len(out) != 4 || out[1].Changed || len(c.fetched) != 0 {
+	if out := r.previousFindings(context.Background(), c, &vcs.PR{HeadSHA: "new"}, state); len(out) != 6 || out[1].Changed || len(c.fetched) != 0 {
 		t.Errorf("same head: %+v %v", out, c.fetched)
 	}
 	// Older summaries without findings: unknown.

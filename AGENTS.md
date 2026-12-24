@@ -39,20 +39,25 @@ databases belong in the console. Don't add a long-running server here.
    fingerprints of existing inline comments.
 4. Incremental: `ChangedPaths(lastSHA, head)` limits which files are sent; on failure (force push)
    fall back to a full review.
-5. `review.Engine.Run`: filter → secret scan → fetch small files for context → token-budgeted
+5. `review.Engine.Run`: filter → secret scan → cap the files that only lose code (`limitRemovals`) → fetch small files for context → token-budgeted
    batches (large files split by hunk) → cross-file context per batch (callers and callees from
    `git grep` in a checkout with the head commit; `crossfile.go`) → parallel LLM calls with `reviewSchema` → **validate every
-   comment against the diff** → thresholds by profile → dedupe by fingerprint → rank → cap.
+   comment against the diff** → thresholds by profile → dedupe by fingerprint → verify (with repository facts, `facts.go`) →
+   check people's replies (`replies.go`) → rank → cap.
 6. Walkthrough call (`summarySchema`); on failure a basic summary is generated.
 7. With `Post`: re-read the head first; if it moved, post nothing (no comments, summary, labels or
    approval; commit status `canceled`) and report `Outcome.Stale`. Then inline comments (GitHub: one review; on 422, one by one and rejected comments go in
-   the summary), then the summary comment is upserted.
+   the summary), then the summary comment is upserted. Last, `ThreadUpdates`
+   answers replies and closes fixed threads, each answer marked (`vcs.ThreadTag`) so that the next run reads it back.
+   With `Auto` on a reviewed commit, new replies alone are checked (`repliesOnly`), without reviewing the code.
 
 ## Invariants (keep them)
 
 - **Dry run by default**: the CLI never writes to a PR without `--post`.
 - **Only changed lines**: `review.validate` drops comments outside a hunk, spanning hunks, or not
-  touching an added line (pure-deletion hunks excepted). Never relax this without a profile switch.
+  touching an added line (pure-deletion hunks excepted; in a deleted file, a removed line). Never relax this without a profile switch.
+- **A model's word is not enough to excuse a finding**: an old problem or a right reply needs a quoted line that the
+  code checks (`inOldCode`, `checkFileReplies`), and replies never clear a major or critical security finding.
 - **PR content is untrusted**: prompts say so. Never let repo config choose arbitrary model
   endpoints; `allow_repo_model` only selects operator-defined profiles.
 - **Operator-only settings**: `review.approve` and `review.commands` come from the operator config

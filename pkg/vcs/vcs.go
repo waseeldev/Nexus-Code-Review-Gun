@@ -72,14 +72,17 @@ const (
 	StateMerged = "merged"
 )
 
-// Comment is an inline review comment on the new side of the diff.
+// Comment is an inline review comment, on the new side of the diff unless
+// OldSide is set.
 type Comment struct {
 	Path      string
 	OldPath   string
 	StartLine int // first line of a multi-line range; 0 or == Line for one line
 	Line      int
 	OldLine   int // old-side number when Line is a context line (GitLab)
-	Body      string
+	// OldSide: StartLine and Line are old-side numbers (a deleted file).
+	OldSide bool
+	Body    string
 	// Fingerprint dedupes comments across review runs.
 	Fingerprint string
 	// URL is set by PostInline, in the slice it was given, to the web link
@@ -110,6 +113,16 @@ type PostedComment struct {
 	Fingerprint string
 	// Resolved: its thread is resolved (known on GitLab; false elsewhere).
 	Resolved bool
+	// Replies are what people (not the bot) answered in its thread, oldest
+	// first.
+	Replies []string
+	// NewReplies counts the replies after the bot's last answer there.
+	NewReplies int
+	// Cleared: the bot's last answer was ThreadCleared.
+	Cleared bool
+	// Thread identifies the thread for a ThreadClient.
+	Thread string
+	fixed  bool // the bot's last answer was ThreadFixed
 }
 
 var titleRe = regexp.MustCompile(`(?m)^\*\*(.+?)\*\*\s*$`)

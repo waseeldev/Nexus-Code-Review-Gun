@@ -62,6 +62,7 @@ func TestApprovalDecide(t *testing.T) {
 		{"too large", Approval{Block: review.Major}, reviewed(review.Result{TooLarge: true}), verdictUnknown},
 		{"nothing reviewed", Approval{Block: review.Major}, &review.Result{}, verdictUnknown},
 		// Issue #20: a change can hide in a file the review skips.
+		{"an old serious problem the scores leave out", Approval{MinSecurity: 10}, reviewed(review.Result{Scores: &review.Scores{Quality: 90, Security: 90, Maintainability: 90}, Findings: []review.Finding{{Severity: review.Critical, Preexisting: true}}}), verdictBlock},
 		{"a deleted file wasn't reviewed", Approval{Block: review.Major}, reviewed(review.Result{Skipped: []review.SkippedFile{{Path: "auth/check.go", Reason: "deleted"}}}), verdictUnknown},
 		{"deletion-only file", Approval{}, reviewed(review.Result{Skipped: []review.SkippedFile{{Path: "a.go", Reason: "only deletions"}}}), verdictUnknown},
 		{"generated header", Approval{Block: review.Major}, reviewed(review.Result{Skipped: []review.SkippedFile{{Path: "a.go", Reason: "generated file"}}}), verdictUnknown},

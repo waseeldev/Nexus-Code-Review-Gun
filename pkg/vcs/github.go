@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -237,8 +238,11 @@ func (g *GitHubClient) BotState(ctx context.Context, pr *PR) (*BotState, error) 
 		return nil, err
 	}
 	pick.apply(st)
+	byID := map[int64]int{} // comment ID -> index in st.Comments
 	err = g.pages(ctx, fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100", repoPath(pr.Repo), pr.Number), func(raw []byte) error {
 		var page []struct {
+			ID           int64    `json:"id"`
+			InReplyTo    int64    `json:"in_reply_to_id"`
 			Body         string   `json:"body"`
 			Path         string   `json:"path"`
 			Line         *int     `json:"line"`
@@ -250,8 +254,15 @@ func (g *GitHubClient) BotState(ctx context.Context, pr *PR) (*BotState, error) 
 		}
 		for _, c := range page {
 			trusted, _ := g.trustedComment(self != "", githubTrusted(self, c.User), pr.Ref, c.Body)
-			if !trusted {
-				continue // only the bot's own comments, or signed ones (issue #21)
+			if !trusted { // only the bot's own comments, or signed ones (issue #21)
+				if i, ok := byID[c.InReplyTo]; ok && c.InReplyTo != 0 && c.User.Type != "Bot" {
+					st.Comments[i].addReply(c.Body, false)
+				}
+				continue
+			}
+			if i, ok := byID[c.InReplyTo]; ok && c.InReplyTo != 0 {
+				st.Comments[i].addReply(c.Body, true)
+				continue
 			}
 			collectFingerprints(c.Body, st.Fingerprints)
 			line := 0
@@ -261,11 +272,14 @@ func (g *GitHubClient) BotState(ctx context.Context, pr *PR) (*BotState, error) 
 				line = *c.OriginalLine
 			}
 			if pc, ok := parsePosted(c.Path, line, c.Body); ok {
+				byID[c.ID] = len(st.Comments)
+				pc.Thread = strconv.FormatInt(c.ID, 10)
 				st.Comments = append(st.Comments, pc)
 			}
 		}
 		return nil
 	})
+	st.settleThreads()
 	return st, err
 }
 
@@ -280,8 +294,11 @@ type ghReviewComment struct {
 
 func toGH(c Comment) ghReviewComment {
 	gc := ghReviewComment{Path: c.Path, Body: c.Body, Line: c.Line, Side: "RIGHT"}
+	if c.OldSide {
+		gc.Side = "LEFT"
+	}
 	if c.StartLine > 0 && c.StartLine < c.Line {
-		gc.StartLine, gc.StartSide = c.StartLine, "RIGHT"
+		gc.StartLine, gc.StartSide = c.StartLine, gc.Side
 	}
 	return gc
 }
@@ -313,9 +330,9 @@ func (g *GitHubClient) PostInline(ctx context.Context, pr *PR, header string, co
 	var rejected []Comment
 	single := fmt.Sprintf("/repos/%s/pulls/%d/comments", repoPath(pr.Repo), pr.Number)
 	for i, c := range comments {
-		body := map[string]any{"commit_id": pr.HeadSHA, "path": gcs[i].Path, "body": gcs[i].Body, "line": gcs[i].Line, "side": "RIGHT"}
+		body := map[string]any{"commit_id": pr.HeadSHA, "path": gcs[i].Path, "body": gcs[i].Body, "line": gcs[i].Line, "side": gcs[i].Side}
 		if gcs[i].StartLine > 0 {
-			body["start_line"], body["start_side"] = gcs[i].StartLine, "RIGHT"
+			body["start_line"], body["start_side"] = gcs[i].StartLine, gcs[i].StartSide
 		}
 		var posted struct {
 			HTMLURL string `json:"html_url"`

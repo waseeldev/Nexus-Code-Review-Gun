@@ -343,7 +343,12 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	_ = json.Unmarshal(state.State, &prev) // no state yet: no scores or findings
 	out.PrevScores = prev.Scores
 	scored := prev.Scores != nil && prev.ScoresSHA == pr.HeadSHA
-	if opts.Auto && state.ReviewedSHA == pr.HeadSHA && pr.HeadSHA != "" && (opts.MinScore == 0 || scored) {
+	alreadyReviewed := opts.Auto && state.ReviewedSHA == pr.HeadSHA && pr.HeadSHA != "" && (opts.MinScore == 0 || scored)
+	// New replies to its findings are checked without reviewing the code
+	// again. Only when posting: the answer is what marks a reply as checked.
+	repliesOnly := alreadyReviewed && opts.Post && !opts.Full && (r.Cfg.Review.Verify == nil || *r.Cfg.Review.Verify) &&
+		review.HasNewReplies(prev.Findings, state.Comments)
+	if alreadyReviewed && !repliesOnly {
 		out.SkipReason = "commit " + pr.HeadSHA + " was already reviewed"
 		// Running the job again must not turn a failed gate green.
 		out.Unresolved = review.UnresolvedBefore(prev.Findings, state.Comments)
@@ -351,7 +356,7 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	}
 
 	statusDone := true
-	if opts.Post && commitStatus && pr.HeadSHA != "" {
+	if opts.Post && commitStatus && pr.HeadSHA != "" && !repliesOnly {
 		statusDone = false
 		r.setStatus(ctx, c, pr, vcs.StatusRunning, "Review in progress")
 		// Any return before the final success status (an error, a failed
@@ -412,6 +417,10 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 		}
 	}
 
+	if repliesOnly {
+		in.OnlyPaths = map[string]bool{}
+		in.PrevFileSummaries, in.PrevDiagram = prev.FileSummaries, prev.Diagram
+	}
 	if !opts.Full && (r.Cfg.Review.AnchorScores == nil || *r.Cfg.Review.AnchorScores) {
 		anchorTo(&in, state)
 	}
@@ -420,7 +429,7 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	}
 
 	prevLabels := labelState(state)
-	if m := rc.Labels.Mode; m == config.LabelsSuggest || m == config.LabelsApply {
+	if m := rc.Labels.Mode; !repliesOnly && (m == config.LabelsSuggest || m == config.LabelsApply) {
 		in.Labels = r.labelInput(ctx, c, pr, rc, prevLabels)
 	}
 
@@ -468,6 +477,17 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	if !opts.Post {
 		return out, nil
 	}
+	threads := review.ThreadUpdates(res, state.Comments)
+	if repliesOnly && (res.Previous == nil || res.Previous.Answered == 0) {
+		// Nothing changed: the summary stands.
+		for _, e := range res.Errors {
+			r.Logger.Warn("could not check the new replies", "error", e)
+		}
+		r.updateThreads(ctx, c, pr, threads)
+		out.SkipReason = "commit " + pr.HeadSHA + " was already reviewed; the new replies don't change its findings"
+		out.Result = nil
+		return out, nil
+	}
 	if len(res.Findings) > 0 {
 		comments := review.ToComments(res.Findings, c.Platform())
 		rejected, err := c.PostInline(ctx, pr, review.ReviewHeader(len(comments)), comments)
@@ -500,8 +520,9 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 	if err := c.UpsertSummary(ctx, pr, state, body); err != nil {
 		return out, fmt.Errorf("post summary: %w", err)
 	}
+	r.updateThreads(ctx, c, pr, threads) // once the summary has the result
 	r.updatePR(ctx, c, ref, res, bot, summaryPH, titlePH, rc.HighLevelSummary == nil || *rc.HighLevelSummary)
-	if !statusDone {
+	if !statusDone || repliesOnly && commitStatus {
 		r.setStatus(ctx, c, pr, vcs.StatusSuccess, statusLine(res, out.Posted))
 		statusDone = true
 	}
@@ -532,6 +553,30 @@ func (r *Runner) Review(ctx context.Context, c vcs.Client, ref vcs.Ref, opts Opt
 		out.Approval, out.ApprovalReason = r.approve(ctx, c, pr, res, *opts.Approval, bot, sameHead)
 	}
 	return out, nil
+}
+
+// updateThreads answers in the threads of earlier comments and closes those
+// that are settled. The review stands without it: a failure (a token that
+// may not resolve threads, say) is a warning.
+func (r *Runner) updateThreads(ctx context.Context, c vcs.Client, pr *vcs.PR, ups []review.ThreadUpdate) {
+	tc, ok := c.(vcs.ThreadClient)
+	if !ok {
+		return
+	}
+	for _, u := range ups {
+		log := r.Logger.With("path", u.Path, "decision", u.Decision)
+		// The answer goes first: without its marker, a closed thread would
+		// look as if a person had dismissed the finding.
+		if err := tc.ReplyToThread(ctx, pr, u.Thread, u.Body); err != nil {
+			log.Warn("could not answer in a comment's thread", "error", err)
+			continue
+		}
+		if u.Close || u.Reopen {
+			if err := tc.ResolveThread(ctx, pr, u.Thread, u.Close); err != nil {
+				log.Warn("could not close or reopen a comment's thread", "error", err)
+			}
+		}
+	}
 }
 
 // maxSummaryBytes keeps the summary under the code host's comment limit
@@ -878,6 +923,8 @@ func (r *Runner) previousFindings(ctx context.Context, c vcs.Client, pr *vcs.PR,
 			}
 		}
 		switch {
+		case p.Side == review.SideOld: // deleting the file is what it is about
+			p.Changed = !gone[p.Path]
 		case gone[p.Path]:
 			p.Changed = true
 		case p.CodeHash != "":

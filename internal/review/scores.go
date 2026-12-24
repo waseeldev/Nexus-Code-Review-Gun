@@ -36,7 +36,7 @@ const scoreRubric = `- scores: rate the change from 1 to 100 on three axes, judg
   Base each score on the findings you are given (they are final: the verifier has already removed the false ones).
   An axis with no finding scores 85 or more; with only minor findings, 55-88; with a major finding, 30-70; with a
   critical finding, 40 or less. Use the whole band: rate a small clean change higher than a large one with nits,
-  and do not give every PR the same numbers.
+  and do not give every PR the same numbers. A finding marked "there before this change" does not lower a score.
 - score_reasons: for any score below 80, name the findings behind it in a few words.`
 
 // scoreCaps limits scores by the findings: a PR with a critical security
@@ -49,7 +49,7 @@ func scoreCaps(fs []Finding) Scores {
 		}
 	}
 	for _, f := range fs {
-		if f.Kind == KindQuestion {
+		if !affectsScore(f) {
 			continue
 		}
 		var target *int
@@ -97,11 +97,11 @@ func scoreFloors(fs []Finding) Scores {
 }
 
 // worstBy is the worst severity of the findings that affect each score
-// (minor or worse, not questions), by score key.
+// (see affectsScore), by score key.
 func worstBy(fs []Finding) map[string]Severity {
 	out := map[string]Severity{}
 	for _, f := range fs {
-		if f.Kind == KindQuestion || !f.Severity.AtLeast(Minor) {
+		if !affectsScore(f) {
 			continue
 		}
 		k := dimensionOf(f.Category)
@@ -179,12 +179,11 @@ func dimensionOf(category string) string {
 	return "quality"
 }
 
-// OpenFindings counts findings that affect a score (minor or worse, not
-// questions) by score key.
+// OpenFindings counts findings that affect a score, by score key.
 func OpenFindings(fs []Finding) map[string]int {
 	out := map[string]int{}
 	for _, f := range fs {
-		if f.Kind == KindQuestion || !f.Severity.AtLeast(Minor) {
+		if !affectsScore(f) {
 			continue
 		}
 		out[dimensionOf(f.Category)]++

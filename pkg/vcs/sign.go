@@ -11,7 +11,7 @@ import (
 
 // Signed markers: with a state key, the bot signs the markers it reads
 // back (the summary's reviewed commit and state, an inline comment's
-// fingerprint), bound to the repository and PR. A signed comment counts
+// fingerprint, its answer in a thread), bound to the repository and PR. A signed comment counts
 // as the bot's even when an earlier token user wrote it, so switching the
 // token to a new user (a new GitLab project access token, say) keeps the
 // context. Nobody without the key can sign, and a signature is only valid
@@ -49,6 +49,9 @@ func signedParts(body string) (kind string, parts []string, ok bool) {
 	}
 	if m := lastSubmatch(fpRe, body); m != nil {
 		return "fp", []string{m[1]}, true
+	}
+	if m := lastSubmatch(threadRe, body); m != nil {
+		return "thread", []string{m[1]}, true
 	}
 	if strings.Contains(body, ApprovalMarker) {
 		return "approval", []string{ApprovalMarker}, true

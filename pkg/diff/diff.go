@@ -275,7 +275,8 @@ func (h *Hunk) LineAt(newNo int) *Line {
 }
 
 // Annotated renders the file's hunks with new-side line numbers so a model
-// can cite exact lines. Deleted lines carry no number.
+// can cite exact lines. Deleted lines carry no number, except in a deleted
+// file, which has no new side: there they carry the old-side number.
 //
 //	@@ -10,3 +10,4 @@ func main()
 //	  10   | ctx
@@ -290,6 +291,10 @@ func (f *File) Annotated() string {
 			case Add:
 				fmt.Fprintf(&b, "%5d + | %s\n", l.NewNo, l.Text)
 			case Del:
+				if f.Status == Deleted {
+					fmt.Fprintf(&b, "%5d - | %s\n", l.OldNo, l.Text)
+					continue
+				}
 				fmt.Fprintf(&b, "      - | %s\n", l.Text)
 			default:
 				fmt.Fprintf(&b, "%5d   | %s\n", l.NewNo, l.Text)

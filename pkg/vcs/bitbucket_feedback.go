@@ -17,9 +17,6 @@ func (b *BitbucketClient) Feedback(ctx context.Context, pr *PR) ([]Feedback, err
 	}
 	type comment struct {
 		bbComment
-		Parent *struct {
-			ID int64 `json:"id"`
-		} `json:"parent"`
 		Resolution *json.RawMessage `json:"resolution"`
 		Links      struct {
 			HTML struct {
@@ -46,6 +43,9 @@ func (b *BitbucketClient) Feedback(ctx context.Context, pr *PR) ([]Feedback, err
 					replyTo = append(replyTo, c.Parent.ID)
 				}
 				continue
+			}
+			if c.Inline != nil && c.Inline.To == nil { // on a deleted file
+				c.Inline.To = c.Inline.From
 			}
 			if !bot || c.Inline == nil || c.Inline.To == nil {
 				continue

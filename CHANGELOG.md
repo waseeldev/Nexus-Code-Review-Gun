@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+
+### Features
+
+* **review:** problems older than the change don't lower the scores; they are still posted and still count for `--fail-on`
+* **review:** check developers' replies to earlier findings against the code, and drop the findings the code proves wrong
+* **review:** close the threads of fixed findings
+* **review:** answer developers' replies in their threads, and check new replies without a new push
+* **review:** review deleted files and changes that only delete lines
+* **review:** show places that still have a call, text or file name the change replaced
+* **review:** tell the verifier which names in a finding don't exist and which files nothing uses
+
 ## 0.15.0 (2026-12-17)
 
 

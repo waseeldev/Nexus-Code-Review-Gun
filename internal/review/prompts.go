@@ -13,7 +13,7 @@ import (
 	"github.com/divmora/code-review-bot/internal/llm"
 )
 
-var promptTagRe = regexp.MustCompile(`(?i)<(/?(?:pull_request|title|description|file|instructions|full_content|context_excerpt|diff|question|reply|bot_comment|repository|existing_learnings|candidate_findings|files|findings|pr_evidence|changed_files|related_code|repository_guidelines|labels|changes|for_finding|code|note|callers|definition)\b)`)
+var promptTagRe = regexp.MustCompile(`(?i)<(/?(?:pull_request|title|description|file|instructions|full_content|context_excerpt|diff|question|reply|bot_comment|repository|existing_learnings|candidate_findings|files|findings|pr_evidence|changed_files|related_code|repository_guidelines|labels|changes|for_finding|code|note|callers|definition|leftovers|repo_facts|lookup)\b)`)
 
 // escapePromptTags escapes structural prompt delimiter tags inside untrusted
 // inputs so PR diffs, titles, descriptions, or replies cannot break out of
@@ -25,7 +25,7 @@ func escapePromptTags(s string) string {
 // codeTagRe leaves out the delimiters that are also HTML, JSX or type names
 // (<title>, <code>, Promise<File>): the model would report the escaping as a
 // bug or copy it into a suggestion.
-var codeTagRe = regexp.MustCompile(`<(/(?:file|diff)\b|file path=|/?(?:instructions|pull_request|full_content|context_excerpt|bot_comment|existing_learnings|candidate_findings|pr_evidence|changed_files|related_code|repository_guidelines|for_finding)\b)`)
+var codeTagRe = regexp.MustCompile(`<(/(?:file|diff)\b|file path=|/?(?:instructions|pull_request|full_content|context_excerpt|bot_comment|existing_learnings|candidate_findings|pr_evidence|changed_files|related_code|repository_guidelines|for_finding|leftovers|repo_facts|lookup)\b)`)
 
 // escapeCodeTags is escapePromptTags for source code and diffs.
 func escapeCodeTags(s string) string {
@@ -40,6 +40,8 @@ How the input is laid out:
   "  42 + | code" is an added line, "  42   | code" is unchanged context, "     - | code" is a removed line.
 - <full_content>, when present, is the whole new file with line numbers, for context only. A gap marked "..." is a
   range of lines shown in the file's <diff> instead. A new file has no <full_content>: its <diff> is the whole file.
+- A <file> with status "deleted" is gone after this change: its removed lines carry their OLD line numbers
+  ("  42 - | code"). Anchor comments on it on those numbers.
 - <context_excerpt>, used instead for large files, shows numbered lines of the new file around each change
   (gaps marked "..."), for context only. Code outside the excerpt exists but is not shown: do not assume a
   function or variable is missing just because you cannot see it.
@@ -50,6 +52,9 @@ What to report:
   preferably added ("+") lines. Never comment on code the change did not touch.
 - Focus on correctness bugs, security vulnerabilities, data loss, concurrency issues, error handling,
   resource leaks, performance regressions, broken API contracts and missing edge cases.
+- Removed code: for a deleted file and a hunk with only removed lines, report what the removal breaks or weakens: code
+  that still uses what was removed, or a check, validation, cleanup or test of important logic that nothing replaces.
+  Problems the removed code itself had are gone: do not report them. Removing unused code is fine.
 - Each comment must say what is wrong, why it matters, and how to fix it.
 - Do not report things a compiler or formatter would catch, speculative issues you cannot support from
   the code shown, or praise. Fewer, high-signal comments beat many weak ones.

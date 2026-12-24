@@ -80,9 +80,11 @@ docker run --rm -v "$PWD:/workspace" -e CODEREVIEW_MODEL -e ANTHROPIC_API_KEY \
    ├─ 3. build token-budgeted batches: small files whole, large ones as excerpts around changes
    ├─ 4. review the batches in parallel (structured output, retries, fallback models)
    ├─ 5. drop every comment that isn't on a line the PR changed
-   ├─ 6. verification pass: remove false positives, turn uncertain findings into questions
+   ├─ 6. verification pass: remove false positives, turn uncertain findings into questions,
+   │     check developers' new replies to earlier findings
    └─ 7. with --post: re-read the head (a newer push → post nothing), inline comments,
-         walkthrough summary, scores, labels, commit status
+         walkthrough summary, scores, labels, commit status;
+         answer replies in their threads, close the threads of fixed findings
 ```
 
 The model only proposes findings; the deterministic checks in steps 2 and 5 decide what can be posted.
@@ -169,7 +171,7 @@ The CLI is designed to be driven by other programs, such as a scheduler. Its fla
 | Checking input | `codereview config validate [--format json]`: rejects unknown keys, unknown providers, unresolvable models and invalid `CODEREVIEW_OVERRIDES`, without calling a model. Exit `1` when invalid |
 | Secrets | environment only: provider keys, `GITHUB_TOKEN`, `GITLAB_TOKEN` |
 | Per-repo admin settings | `CODEREVIEW_OVERRIDES` JSON: `profile`, `max_comments`, `min_severity`, `model`, `auto_review`, `drafts`, `instructions`, `diagram`, `labels`, `learnings`. They win over the repository's `.codereview.yaml`; CLI flags win over them |
-| Output | `--format json`: the full result (findings, summary, usage, `model` and the review `profile`; each finding has its `body`, `suggestion`, the verifier's `verdict` and `verdict_reason`, and with `--post` the `url` of its inline comment), plus `posted`, `rejected` and `pr_url`, and with `--approve` also `approval` and `approval_reason`; `"stale": true` and `current_head_sha` when a newer commit was pushed during the review (see [Pushes during a review](#pushes-during-a-review)); `{"skipped": true, "skip_reason": ...}` when skipped |
+| Output | `--format json`: the full result (findings, summary, usage, `model` and the review `profile`; each finding has its `body`, `suggestion`, the verifier's `verdict` and `verdict_reason`, `preexisting` for a problem older than the change, `"side": "old"` when its lines are those of a deleted file, and with `--post` the `url` of its inline comment), plus `posted`, `rejected` and `pr_url`, and with `--approve` also `approval` and `approval_reason`; `"stale": true` and `current_head_sha` when a newer commit was pushed during the review (see [Pushes during a review](#pushes-during-a-review)); `{"skipped": true, "skip_reason": ...}` when skipped |
 | Logs | stderr |
 | Exit code | `0` success, `1` error, `3` a finding met `--fail-on` (or the config's `fail_on`), or a score is below `--min-score` |
 
@@ -209,11 +211,31 @@ Colours follow the score: green 80+, orange 50–79, red below 50.
 **Only fixed findings raise a score.** Each summary also keeps the open findings and a hash of the code each one points at. The next review sorts every earlier finding it doesn't report again:
 - **fixed**: the code at it changed or its file is gone;
 - **dismissed**: the code is unchanged and its thread was resolved. Resolving a thread without changing the code doesn't clear the finding;
-- **still open**: it was reported again, or its code is unchanged and its thread is open. An incremental review doesn't look at files the push didn't touch.
+- **still open**: it was reported again, or its code is unchanged and its thread is open. An incremental review doesn't look at files the push didn't touch;
+- **answered**: a developer's reply showed that the finding was wrong (see [Replies to findings](#replies-to-findings)). It no longer counts.
 
-Dismissed and still-open findings keep counting towards the scores and their caps, though they aren't posted again. The summary says `Earlier findings: 2 fixed, 1 dismissed, 0 still open.` and lists the dismissed ones. A score that rises gives the count, for example `Security 55 → 95 (1 finding(s) fixed)`. The JSON result has `previous_findings` with `fixed`, `dismissed` and `still_open`, and the fixed and dismissed findings. Resolved threads are known on GitLab only; on GitHub and Bitbucket an unfixed finding counts as still open. Moved or re-indented code still counts as unchanged. Summaries written before this version have no findings kept, so their next review works as before.
+Dismissed and still-open findings keep counting towards the scores and their caps, though they aren't posted again. The summary says `Earlier findings: 2 fixed, 1 dismissed, 0 still open.` and lists the dismissed ones. A score that rises gives the count, for example `Security 55 → 95 (1 finding(s) fixed)`. The JSON result has `previous_findings` with `fixed`, `dismissed`, `answered` and `still_open`, and the fixed and dismissed findings. Resolved threads are known on GitLab only; on GitHub and Bitbucket an unfixed finding counts as still open. Moved or re-indented code still counts as unchanged. Summaries written before this version have no findings kept, so their next review works as before.
 
 Reviewing the same commit again gives the same scores. The summary shows what moved and why, for example `Since the last review: Quality 82 → 76 (new major finding in auth.go)`. `--full` scores from scratch, and so does `review.anchor_scores: false`. Summaries written before this version are anchored to the scores table they show.
+
+**Old problems don't lower a score.** When a change only renames, moves or reformats code that already had a problem, the author shouldn't pay for it. The verifier must quote the removed line that had the same problem, and the bot checks that the line really was removed there. The finding is still posted, with a note, and still counts for `--fail-on` and approvals; only the scores leave it out. A fix that falls short is not an old problem.
+
+### Replies to findings
+
+Answer a comment in its thread when it is wrong, and say why ("`stepOnce` returns early for nil"). The next review checks the reply against the code: the finding's file, the diff, and the places where the repository has the names the reply uses. That is one call to the verifier's model per file with replies, for at most 10 findings.
+
+- The finding is dropped only when the model is at least 80% sure and quotes a line of code that proves the reply right. It then stops counting towards the scores, `--fail-on` and approvals.
+- A reply without a reason ("done", "will fix later"), a wrong one, or one the code can't confirm changes nothing.
+- A reply never clears a major or critical security finding, nor, with `verify_can_drop: minor`, any major finding.
+- With `--post` the bot answers in the thread, once per new reply: it closes the thread when the finding is dropped, or says why the finding stays. The summary lists the answers too; the JSON result has them in `reply_checks`.
+
+No push is needed: run the job again. With `--auto --post`, a commit that was already reviewed is only looked at again for new replies: the code isn't reviewed a second time, and the summary, scores and status change only when a finding is dropped. A reply doesn't start the job by itself, since the bot has no server. Replies by the account whose token the bot uses are taken for the bot's own, so give the bot its own account or a project token. Turned off together with `review.verify: false`.
+
+### Fixed findings
+
+With `--post`, when the code at a finding changed and a complete new review of its file no longer finds the problem, the bot says so in the thread and closes it. Threads of other findings, and all threads after a review that partly failed, are left alone. If the problem comes back later, it is posted again. The bot judges by what the model finds, so reopen a thread that was closed too early.
+
+Closing threads needs the Developer role on GitLab. On GitHub the token must be allowed to resolve review threads. Without that, the bot still answers, and logs a warning.
 
 ### Verification pass
 
@@ -221,6 +243,8 @@ A second, skeptical **verification pass** (`review.verify`, on by default; one e
 - it removes false positives;
 - it turns findings that depend on data or configuration into **❓ questions** for the author;
 - with `verify_can_add`, it may add a clearly missed major issue, which still has to pass the same diff validation.
+
+When the review can search the code (see [Cross-file context](#cross-file-context)), the verifier is also told which function and class names in a finding are nowhere in the repository, and which files it names are used by nothing else. Findings that rest on code that doesn't exist, or on a file nobody loads, can so be removed. This adds no model call.
 
 The summary reports what the pass changed.
 
@@ -260,7 +284,7 @@ review:
 
 > **Upgrading from 0.8 or earlier:** `--approve-block`, `--approve-min-score` and `--approve-withdraw` were removed. Move their values to `review.approve.block`, `min_score` and `withdraw`.
 
-A review that can't decide (part of it failed, the change is too large, or nothing was reviewed) of a **new commit** withdraws the bot's earlier approval too, so an approval never carries over to code that wasn't fully reviewed; with `withdraw: false` it is left as it is. A re-review of the same commit that can't decide leaves an approval of that commit in place. A blocking finding withdraws it either way. **Files the review skipped count as unreviewed** and keep the bot from approving: deleted files, deletion-only changes, binary files, diffs too large for the code host's API, files with a generated-code header and the default ignores (lockfiles, `*_generated.go`, `*.pb.go`, `*.min.js`, vendored code…). The PR's author controls those files, so a change could hide there. The approval reason lists them (`2 changed file(s) weren't reviewed: …`). Files the base branch's own `path_filters` exclude, and pure renames, don't count; exclude what you accept unreviewed there, for example `path_filters: ["!**/package-lock.json"]`. The JSON result says what happened in `approval`: `approved`, `already_approved`, `withdrawn`, `not_approved`, `unchanged`, `failed` (the code host refused; the review is still posted) or `stale` (a newer commit was pushed during the review, so its own review decides), with `approval_reason`.
+A review that can't decide (part of it failed, the change is too large, or nothing was reviewed) of a **new commit** withdraws the bot's earlier approval too, so an approval never carries over to code that wasn't fully reviewed; with `withdraw: false` it is left as it is. A re-review of the same commit that can't decide leaves an approval of that commit in place. A blocking finding withdraws it either way. **Files the review skipped count as unreviewed** and keep the bot from approving: binary files, deleted code over the limit (see [Deleted code](#deleted-code)), diffs too large for the code host's API, files with a generated-code header and the default ignores (lockfiles, `*_generated.go`, `*.pb.go`, `*.min.js`, vendored code…). The PR's author controls those files, so a change could hide there. The approval reason lists them (`2 changed file(s) weren't reviewed: …`). Files the base branch's own `path_filters` exclude, and pure renames, don't count; exclude what you accept unreviewed there, for example `path_filters: ["!**/package-lock.json"]`. The JSON result says what happened in `approval`: `approved`, `already_approved`, `withdrawn`, `not_approved`, `unchanged`, `failed` (the code host refused; the review is still posted) or `stale` (a newer commit was pushed during the review, so its own review decides), with `approval_reason`.
 
 On each code host:
 - **GitLab:** approves as the token's user and unapproves the same way. The user must be allowed to approve (and can't approve a merge request it authored).
@@ -343,13 +367,18 @@ Files up to `review.full_file_max_lines` (800) are sent whole, except for blocks
 Many bugs live in files the PR doesn't touch: a changed signature or return value whose callers weren't updated, or a call into code whose contract the change gets wrong. So the reviewer and the verifier also get related code from other files, within the token budget:
 
 - **callers**: call sites (with their surrounding function) of the functions, methods and types the change defines or edits, up to `review.cross_file.max_call_sites` (3) each, from different files first and non-test code first;
-- **definitions**: the functions the added lines call that are defined elsewhere, with their doc comment and body.
+- **definitions**: the functions the added lines call that are defined elsewhere, with their doc comment and body;
+- **leftovers**: when the change replaces a call or a quoted text, or deletes a file, up to 4 places that still have the old one, so a place that was missed can be reported on the changed line. A name or text found in more than 20 places is left out.
 
 Symbols are found with patterns for Go, Python, JavaScript/TypeScript, Java, Kotlin, C#, Rust, Ruby and PHP and looked up with `git grep`, so this needs a git checkout that has the PR's head commit: `review --local` uses the repository, and other reviews use the working directory when it has that commit (or else the base commit, leaving out files the PR changes). GitLab CI and Bitbucket Pipelines jobs run in such a checkout. The GitHub Action installs the CLI without a checkout; to get cross-file context there, add `actions/checkout` with `ref: ${{ github.event.pull_request.head.sha }}` before it, and give the action its config through `config:` or `CODEREVIEW_CONFIG_YAML`, never a `codereview.yaml` in the checkout. Without a checkout the review runs as before, and the JSON result's `cross_file.note` says why.
 
 Python functions named by dotted path in a string count too, as in Frappe's `hooks.py` (`"myapp.events.on_submit"`) and `frappe.call({method: "myapp.api.send"})`: the path must match the file. Only the reviewed repository is searched, so code in `apps/frappe` or `apps/erpnext` isn't found; state your Frappe version in `AGENTS.md`.
 
-Names too generic to tell their uses apart (more than 200 matches, more than two definitions, or common names such as `Get` and `String`) are skipped, and so are paths excluded by `path_filters` or ignored by default (vendored, generated). Lines that look like credentials are hidden. Up to `max_symbols` (16) symbols are looked up per review, and each prompt gets at most `max_tokens` (6000) of related code, never taking a batch past `batch_tokens`. The JSON result's `cross_file` reports where symbols were looked up and how many call sites and definitions were found. Turn it off with `review.cross_file.enabled: false`.
+Names too generic to tell their uses apart (more than 200 matches, more than two definitions, or common names such as `Get` and `String`) are skipped, and so are paths excluded by `path_filters` or ignored by default (vendored, generated). Lines that look like credentials are hidden. Up to `max_symbols` (16) symbols are looked up per review, and each prompt gets at most `max_tokens` (6000) of related code, never taking a batch past `batch_tokens`. The JSON result's `cross_file` reports where symbols were looked up and how many call sites, definitions and leftovers were found. Turn it off with `review.cross_file.enabled: false`.
+
+### Deleted code
+
+Deleted files and changes that only delete lines are reviewed too: the question is what the removal breaks or weakens (a caller left behind, a lost check), not what was wrong with the old code. Comments on a deleted file go on its removed lines. To keep large clean-ups affordable, these files get only the places that other files leave under `max_files`, and at most three batches of tokens; the rest are listed as skipped, and keep the bot from approving. Use `path_filters` to leave folders out.
 
 ### Changes split across files of the same PR
 

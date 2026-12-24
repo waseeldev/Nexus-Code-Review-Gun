@@ -224,6 +224,7 @@ type glNote struct {
 	Position *struct {
 		NewPath string `json:"new_path"`
 		NewLine int    `json:"new_line"`
+		OldLine int    `json:"old_line"`
 	} `json:"position"`
 }
 
@@ -249,24 +250,37 @@ func (g *GitLabClient) BotState(ctx context.Context, pr *PR) (*BotState, error) 
 	var pick summaryPick
 	err = g.pages(ctx, g.mrPath(pr.Ref)+"/discussions", func(raw []byte) error {
 		var page []struct {
+			ID    string   `json:"id"`
 			Notes []glNote `json:"notes"`
 		}
 		if err := jsonUnmarshal(raw, &page); err != nil {
 			return err
 		}
 		for _, d := range page {
+			finding := -1 // the thread's bot comment, in st.Comments
 			for _, n := range d.Notes {
 				own := strconv.FormatInt(n.Author.ID, 10) == self
 				if n.System || !own && !g.signed(pr.Ref, n.Body) {
+					if finding >= 0 && !n.System {
+						st.Comments[finding].addReply(n.Body, false)
+					}
 					continue // only the bot's own notes, or signed ones (issue #21)
+				}
+				if finding >= 0 {
+					st.Comments[finding].addReply(n.Body, true)
 				}
 				if isSummary(n.Body) {
 					pick.offer(strconv.FormatInt(n.ID, 10), n.Body, own)
 				}
 				collectFingerprints(n.Body, st.Fingerprints)
 				if n.Position != nil {
-					if pc, ok := parsePosted(n.Position.NewPath, n.Position.NewLine, n.Body); ok {
-						pc.Resolved = n.Resolved
+					line := n.Position.NewLine
+					if line == 0 { // on a deleted file
+						line = n.Position.OldLine
+					}
+					if pc, ok := parsePosted(n.Position.NewPath, line, n.Body); ok {
+						pc.Resolved, pc.Thread = n.Resolved, d.ID
+						finding = len(st.Comments)
 						st.Comments = append(st.Comments, pc)
 					}
 				}
@@ -275,6 +289,7 @@ func (g *GitLabClient) BotState(ctx context.Context, pr *PR) (*BotState, error) 
 		return nil
 	})
 	pick.apply(st)
+	st.settleThreads()
 	return st, err
 }
 
@@ -288,10 +303,14 @@ func (g *GitLabClient) PostInline(ctx context.Context, pr *PR, _ string, comment
 			"head_sha":      pr.HeadSHA,
 			"old_path":      firstNonEmpty(c.OldPath, c.Path),
 			"new_path":      c.Path,
-			"new_line":      c.Line,
 		}
-		if c.OldLine > 0 {
-			pos["old_line"] = c.OldLine
+		if c.OldSide {
+			pos["old_line"] = c.Line
+		} else {
+			pos["new_line"] = c.Line
+			if c.OldLine > 0 {
+				pos["old_line"] = c.OldLine
+			}
 		}
 		var d struct {
 			Notes []struct {
